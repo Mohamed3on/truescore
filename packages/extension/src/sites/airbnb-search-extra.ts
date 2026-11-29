@@ -28,7 +28,10 @@ type SearchListing = {
   subtitle?: string;
   avgRatingLocalized?: string;
   contextualPictures?: { picture?: string; id?: string }[];
-  structuredDisplayPrice?: { primaryLine?: { price?: string; discountedPrice?: string; qualifier?: string; accessibilityLabel?: string } };
+  structuredDisplayPrice?: { primaryLine?: { price?: string; discountedPrice?: string; originalPrice?: string; qualifier?: string; accessibilityLabel?: string } };
+  badges?: { text?: string }[];
+  structuredContent?: { primaryLine?: { body?: string }[] };
+  paymentMessages?: { text?: string }[];
 };
 
 const listingId = (listing: SearchListing): string | null => {
@@ -152,23 +155,52 @@ const ensureStyles = (): void => {
   if (document.getElementById('ts-air-extra-style')) return;
   const style = document.createElement('style');
   style.id = 'ts-air-extra-style';
+  // Measured off Airbnb's own search cards, in its own font.
   style.textContent = `
     .ts-air-extra { display: grid; min-width: 0; align-content: start; }
-    .ts-air-extra [data-testid="card-container"] { min-width: 0; font: 14px/1.4 system-ui, sans-serif; color: #222; }
-    .ts-air-extra-photo { aspect-ratio: 4 / 3; overflow: hidden; border-radius: 12px; background: #eee; }
+    .ts-air-extra [data-testid="card-container"] { min-width: 0; font-family: inherit; font-size: 15px; line-height: 19px; font-weight: 500; color: #222; }
+    .ts-air-extra-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 20px; background: #ebebeb; }
     .ts-air-extra-photo a, .ts-air-extra-photo [data-testid="listing-image"], .ts-air-extra-photo img { display: block; width: 100%; height: 100%; }
     .ts-air-extra-photo img { object-fit: cover; }
-    .ts-air-extra-info { display: grid; gap: 2px; padding: 10px 2px 0; }
-    .ts-air-extra-title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-    .ts-air-extra-title-row a { color: inherit; font-weight: 600; text-decoration: none; }
+    .ts-air-extra-photo a:focus-visible { outline: 2px solid #222; outline-offset: -4px; border-radius: 20px; }
+    .ts-air-extra-badge { position: absolute; top: 14px; left: 12px; padding: 7px 14px; border-radius: 16px; background: rgb(255 255 255 / 0.925); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01), 0 2px 4px rgb(0 0 0 / 0.08); font-size: 14px; line-height: 18px; color: #000; pointer-events: none; }
+    .ts-air-extra-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 9px; }
+    .ts-air-extra-title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .ts-air-extra-title-row a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
     .ts-air-extra-title-row a:hover { text-decoration: underline; }
     .ts-air-extra-title-row a:focus-visible { outline: 2px solid #222; outline-offset: 2px; }
-    .ts-air-extra-rating { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
-    .ts-air-extra-subtitle { color: #6a6a6a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ts-air-extra-price { margin-top: 4px; font-weight: 600; }
-    .ts-air-paged > div > :not([aria-label="Previous"], [aria-label="Next"]), .ts-air-last [aria-label="Next"] { display: none !important; }
+    .ts-air-extra-rating { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; white-space: nowrap; }
+    .ts-air-extra-rating svg { width: 12px; height: 12px; fill: currentcolor; }
+    .ts-air-extra-subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6a6a6a; }
+    .ts-air-extra-dot { margin: 0 4px; color: #c1c1c1; }
+    .ts-air-extra-price { margin-top: 6px; }
+    .ts-air-extra-price s { margin-right: 4px; color: #6a6a6a; }
+    .ts-air-extra-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .ts-air-extra-pills span { padding: 2.5px 4px; border-radius: 6px; background: rgb(242 242 242 / 0.75); font-size: 11px; line-height: 15px; color: #6a6a6a; }
   `;
   document.head.append(style);
+};
+
+const el = (tag: string, className: string, text = ''): HTMLElement => {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+
+  return node;
+};
+
+// Airbnb's rating star, as its own cards draw it.
+const STAR_PATH = 'm15.1 1.58-4.13 8.88-9.86 1.27a1 1 0 0 0-.54 1.74l7.3 6.57-1.97 9.85a1 1 0 0 0 1.48 1.06l8.62-5 8.63 5a1 1 0 0 0 1.48-1.06l-1.97-9.85 7.3-6.57a1 1 0 0 0-.55-1.73l-9.86-1.28-4.12-8.88a1 1 0 0 0-1.82 0z';
+
+const star = (): SVGSVGElement => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', STAR_PATH);
+  svg.append(path);
+
+  return svg;
 };
 
 const renderListing = (listing: SearchListing): HTMLElement | null => {
@@ -177,13 +209,12 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
 
   if (!id || !photo?.picture) return null;
   const href = listingUrl(id, photo.id);
-  const wrapper = document.createElement('div');
-  wrapper.className = 'ts-air-extra';
+  const wrapper = el('div', 'ts-air-extra');
   wrapper.dataset.tsAirId = id;
   const card = document.createElement('article');
   card.setAttribute('data-testid', 'card-container');
-  const frame = document.createElement('div');
-  frame.className = 'ts-air-extra-photo';
+
+  const frame = el('div', 'ts-air-extra-photo');
   const imageLink = document.createElement('a');
   imageLink.href = href;
   imageLink.setAttribute('aria-label', `View ${listing.subtitle || listing.title || 'listing'}`);
@@ -196,30 +227,46 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   image.append(img);
   imageLink.append(image);
   frame.append(imageLink);
+  const badge = listing.badges?.find((entry) => entry.text)?.text;
 
-  const info = document.createElement('div');
-  info.className = 'ts-air-extra-info';
-  const titleRow = document.createElement('div');
-  titleRow.className = 'ts-air-extra-title-row';
-  const title = document.createElement('a');
-  title.href = href;
-  title.textContent = listing.title || listing.subtitle || 'Stay';
+  if (badge) frame.append(el('div', 'ts-air-extra-badge', badge));
+
+  const titleRow = el('div', 'ts-air-extra-title-row');
+  const title = el('a', '', listing.title || listing.subtitle || 'Stay');
+  title.setAttribute('href', href);
   title.setAttribute('data-testid', 'listing-card-title');
-  const rating = document.createElement('span');
-  rating.className = 'ts-air-extra-rating';
-  rating.textContent = listing.avgRatingLocalized || '';
-  titleRow.append(title, rating);
-  const subtitle = document.createElement('div');
-  subtitle.className = 'ts-air-extra-subtitle';
-  subtitle.textContent = listing.subtitle || '';
-  const price = document.createElement('div');
-  price.className = 'ts-air-extra-price';
+  titleRow.append(title);
+
+  if (listing.avgRatingLocalized) {
+    const rating = el('span', 'ts-air-extra-rating', listing.avgRatingLocalized);
+    rating.prepend(star());
+    titleRow.append(rating);
+  }
+
+  const info = el('div', 'ts-air-extra-info');
+  info.append(titleRow, el('div', 'ts-air-extra-subtitle', listing.subtitle || ''));
+  const facts = listing.structuredContent?.primaryLine?.flatMap((line) => line.body || []) || [];
+
+  if (facts.length) {
+    const factLine = el('div', 'ts-air-extra-subtitle');
+    facts.forEach((fact, index) => factLine.append(...(index ? [el('span', 'ts-air-extra-dot', '·')] : []), fact));
+    info.append(factLine);
+  }
+
   const priceLine = listing.structuredDisplayPrice?.primaryLine;
   const amount = priceLine?.discountedPrice || priceLine?.price;
-  price.textContent = amount
-    ? [amount, priceLine?.qualifier].filter(Boolean).join(' ')
-    : priceLine?.accessibilityLabel || '';
-  info.append(titleRow, subtitle, price);
+  const price = el('div', 'ts-air-extra-price', amount ? [amount, priceLine?.qualifier].filter(Boolean).join(' ') : priceLine?.accessibilityLabel || '');
+
+  if (amount && priceLine?.originalPrice) price.prepend(el('s', '', priceLine.originalPrice));
+  info.append(price);
+  const pills = listing.paymentMessages?.flatMap((message) => message.text || []) || [];
+
+  if (pills.length) {
+    const row = el('div', 'ts-air-extra-pills');
+    row.append(...pills.map((text) => el('span', '', text)));
+    info.append(row);
+  }
+
   card.append(frame, info);
   wrapper.append(card);
 
