@@ -132,6 +132,27 @@ test("a receipt's reviews show as the site's cards, found by the text the model 
   expect(fetched).toBe(1);
 });
 
+test("a complaint scores its own reviews' stars, when the texts carry them", async () => {
+  const { withReceipts, renderStructuredSummary } = await import('./review-summary');
+  const parsed = { ...PARSED, praised: [], complaints: ['Plane noise'] };
+  const rated = ['5★ planes at 6am, but slept fine', '5★ loud planes, earplugs helped', '1★ planes all night', '4★ some plane noise'];
+  jev.support = async (points) => points.map(() => [0, 1, 2, 3]);
+
+  try {
+    const checked = await withReceipts(parsed, rated);
+    expect(checked.receipts['Plane noise']).toMatchObject({ n: 4, five: 2, one: 1 });
+    const panel = document.createElement('div');
+    renderStructuredSummary(panel, checked, () => null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(panel.querySelector('.ars-complaint-score')?.textContent).toBe('TrueScore 0 (25%)');
+
+    // Texts without stars: the count alone.
+    expect((await withReceipts(parsed, rated.map((t) => t.slice(3)))).receipts['Plane noise'].five).toBeUndefined();
+  } finally {
+    jev.support = undefined;
+  }
+});
+
 test('the better alternative is the rival every review naming it prefers, not the sample', async () => {
   const { withReceipts } = await import('./review-summary');
   const naming = ['More tastes far better', 'Not half as good as More', 'A cheaper alternative to More', 'Went back to More'];

@@ -132,6 +132,7 @@ const STYLES = `
 .ars-search-score > .ts-op-slot, .rc-search-score > .ts-op-slot { min-width: 4ch; justify-content: flex-start; }
 .ts-op-in > * { animation: ts-op-in 150ms ease-out; }
 @keyframes ts-op-in { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
+.ars-complaint-score { margin-left: 6px; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ars-receipt { margin-left: 6px; padding: 0 7px; font: inherit; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: inherit; opacity: .7; background: transparent; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 999px; cursor: pointer; transition: transform 160ms ease-out, opacity 160ms ease-out, border-color 160ms ease-out; }
 .ars-receipt:active { transform: scale(0.97); }
 .ars-receipt[aria-expanded="true"] { opacity: 1; border-color: color-mix(in srgb, currentColor 50%, transparent); }

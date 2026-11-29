@@ -1,10 +1,10 @@
 import { getActiveLLM } from './config';
-import { addCommas, el, isComputed, renderMarkdown, renderMarkdownInline } from './utils';
+import { addCommas, el, isComputed, npsColor, renderMarkdown, renderMarkdownInline } from './utils';
 import { cacheGet, cacheSet, storeEntries, storeGet, storeSet } from './cache';
 import { askTransport, bumpRateLimit, checkRateLimit, RL_MAX, summarize } from './llm';
 import { loadQAs, removeQA } from './qa-history';
 import { askReviews, mountAskView, type SearchAsk } from './review-ask';
-import { bySupport, drawSplit, isDivided, PLAIN_PROSE, enter, fadeIn, foldAway, mountBullets, parseOrQuery, receiptsFor, smoothDrafts, writeMarkdown, type AskSearch, type SearchReviews } from '@truescore/gmaps-shared';
+import { bySupport, drawSplit, isDivided, netScore, PLAIN_PROSE, enter, fadeIn, foldAway, mountBullets, parseOrQuery, receiptsFor, smoothDrafts, writeMarkdown, type AskSearch, type SearchReviews } from '@truescore/gmaps-shared';
 import type { JSONSchema7 } from 'ai';
 import * as z from 'zod/mini';
 import { readAnswers, readSupport, receiptButton } from './jev';
@@ -71,7 +71,11 @@ export const SAMPLE_MAX = 3000;
 // reads them first. Past this a point's count says how many it covers.
 const RECEIPT_REVIEWS = 200;
 
-type Receipt = { n: number; quotes: string[] };
+// `five` and `one`: how many of the n gave 5★ and 1★, when every one's stars are known.
+type Receipt = { n: number; quotes: string[]; five?: number; one?: number };
+
+// A review the model reads with its stars first ("5★ …", as Airbnb's are).
+const starsOf = (text: string): number | null => Number(/^([1-5])★ /.exec(text)?.[1]) || null;
 
 type Rival = { name: string; aliases: string[]; why: string };
 
@@ -112,14 +116,33 @@ export const withReceipts = async (parsed: any, reviews: string[], search?: Sear
   const complaints: string[] = [...(parsed.complaints ?? []), ...topics.map((t) => t.disliked)];
   const points = [...praised, ...complaints];
   const rivals: Rival[] = (parsed.rivals ?? []).filter((r: Rival) => r?.name?.trim()).slice(0, MAX_RIVALS);
-  const checked = await receiptsFor(points, texts, rivals.map((r) => ({ name: r.name, texts: naming(r, reviews, search) })), { support: readSupport, answers: readAnswers });
+  // Which reviews make each point, kept to read their stars.
+  const reads: (number[][] | null)[] = [];
+
+  const support = async (asked: string[], of: string[]) => {
+    const ids = await readSupport(asked, of);
+    reads.push(ids);
+
+    return ids;
+  };
+
+  const checked = await receiptsFor(points, texts, rivals.map((r) => ({ name: r.name, texts: naming(r, reviews, search) })), { support, answers: readAnswers });
 
   if (!checked) return { ...parsed, praised, complaints, divided: [] };
   const receipts: Record<string, Receipt> = {};
   points.forEach((p, i) => {
     const r = checked.points[i];
 
-    if (r) receipts[p] = { n: r.support, quotes: r.quotes };
+    if (!r) return;
+    const receipt: Receipt = { n: r.support, quotes: r.quotes };
+    const stars = reads[0]?.[i]?.map((index) => starsOf(texts[index]!));
+
+    if (stars?.length && stars.every(Boolean)) {
+      receipt.five = stars.filter((n) => n === 5).length;
+      receipt.one = stars.filter((n) => n === 1).length;
+    }
+
+    receipts[p] = receipt;
   });
 
   const divided = topics.flatMap((t): Divided[] => {
@@ -156,6 +179,18 @@ export type RenderQuote = (text: string) => HTMLElement | null | Promise<HTMLEle
 
 const receiptFor = (item: HTMLElement, { n, quotes }: Receipt, checkedOf: number | undefined, renderQuote: RenderQuote) =>
   receiptButton(item, n, quotes, renderQuote, checkedOf ? `Of the ${RECEIPT_REVIEWS} longest of ${checkedOf} reviews — show the ones that say this` : undefined);
+
+// A complaint's reviews scored like the item itself: when most who raise it
+// still gave 5★, it didn't spoil their stay.
+const complaintScore = ({ n, five, one }: Receipt): HTMLElement | null => {
+  if (five == null || one == null) return null;
+  const nps = ((five - one) / n) * 100;
+  const badge = el('span', 'ars-complaint-score', `TrueScore ${addCommas(netScore(five - one, n))} (${Math.round(nps)}%)`);
+  badge.style.color = npsColor(nps);
+  badge.title = `Of the ${n} reviews raising this, ${five} gave 5★ and ${one} gave 1★. Net loved: 5★ minus 1★`;
+
+  return badge;
+};
 
 // Where a summary on screen stands: being written (each bullet shows as it
 // streams in), written and being checked against the reviews, or checked.
@@ -202,7 +237,11 @@ const mountStructuredSummary = (container: HTMLElement, renderQuote: RenderQuote
     const bullets = mountBullets<{ text: string; receipt?: Receipt }>(section, (b) => b.text, () => el('div', 'ars-section-item'), (row, b) => {
       renderMarkdownInline(row, b.text);
 
-      if (b.receipt) row.appendChild(receiptFor(row, b.receipt, receiptsOf, renderQuote));
+      if (!b.receipt) return;
+      row.appendChild(receiptFor(row, b.receipt, receiptsOf, renderQuote));
+      const score = type === 'complaints' && complaintScore(b.receipt);
+
+      if (score) row.appendChild(score);
     });
 
     return { section, bullets };
