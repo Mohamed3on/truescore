@@ -1,7 +1,6 @@
 import type { ChatTransport } from 'ai';
 import { answersOf, askViewOf, countAnswers, opinionTone, parseOrQuery, runAsk, type AnswerCounts, type AskMessage, type AskSearch, type AskView, type SearchReviews } from '@truescore/gmaps-shared';
 import { opinionNumbers, opinionsLabel, opinionsSlot, readAnswers } from './jev';
-import { bumpRateLimit } from './llm';
 import { findQA, saveQA } from './qa-history';
 import { addCommas, el, npsColor, renderMarkdown, toneColor } from './utils';
 
@@ -95,8 +94,6 @@ export interface AskRun {
   // Recent questions under this key: a kept Answer replays unless `fresh`, a new one is kept.
   qaKey?: string | null;
   fresh?: boolean;
-  // Counts toward the popup key's daily cap (llm.ts bumpRateLimit).
-  limited?: boolean;
 }
 
 // Run an Ask, or replay its kept Answer. Each Search's matches are read for
@@ -135,8 +132,6 @@ export const askReviews = async (run: AskRun): Promise<AskView> => {
   const ctrl = new AbortController();
   const view = await runAsk(transport, run.question, search, (v) => (run.live() ? draw(v) : ctrl.abort()), ctrl.signal);
   const searches = await Promise.all(view.searches.map(async (s) => ({ ...s, answers: s.answers ?? (await reads.get(s.query)) ?? undefined })));
-
-  if (run.limited) await bumpRateLimit();
 
   if (run.qaKey) await saveQA(run.qaKey, { q: run.question, a: view.text, ts: view.answeredAt ?? Date.now(), searches });
 

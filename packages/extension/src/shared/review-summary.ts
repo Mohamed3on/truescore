@@ -1,7 +1,7 @@
 import { getActiveLLM } from './config';
 import { addCommas, el, isComputed, npsColor, renderMarkdown, renderMarkdownInline } from './utils';
 import { cacheGet, cacheSet, storeEntries, storeGet, storeSet } from './cache';
-import { askTransport, bumpRateLimit, checkRateLimit, RL_MAX, summarize } from './llm';
+import { askTransport, summarize } from './llm';
 import { loadQAs, removeQA } from './qa-history';
 import { askReviews, mountAskView, type SearchAsk } from './review-ask';
 import { bySupport, drawSplit, isDivided, netScore, PLAIN_PROSE, enter, fadeIn, foldAway, mountBullets, parseOrQuery, receiptsFor, smoothDrafts, writeMarkdown, type AskSearch, type SearchReviews } from '@truescore/gmaps-shared';
@@ -513,7 +513,7 @@ export const buildSummarizeWidget = ({
 
     if (showDate) {
       dateLabel.textContent = `Summarized on ${new Date(summaryTs).toLocaleDateString()}`;
-      reBtn.style.display = checkRateLimit().count < RL_MAX ? '' : 'none';
+      reBtn.style.display = '';
     }
   };
 
@@ -542,7 +542,6 @@ export const buildSummarizeWidget = ({
       btn.textContent = '\u23F3 Checking it against the reviews\u2026';
       void draw(summary, 'checking');
       const parsed = await withReceipts(summary, reviews, searchAsk?.search);
-      void bumpRateLimit();
       summaryTs = Date.now();
       saved = { parsed, ts: summaryTs, meta: cacheMeta };
       void storeSet(cacheKey, saved);
@@ -573,7 +572,7 @@ export const buildSummarizeWidget = ({
   const runAsk = async (btn: HTMLButtonElement, question: string) => {
     try {
       await askReviews({
-        question, search: searchAsk?.search, qaKey: cacheKey, limited: true,
+        question, search: searchAsk?.search, qaKey: cacheKey,
         live: () => summaryPanel.isConnected,
         transport: async (canSearch) => {
           btn.disabled = true;
@@ -945,7 +944,7 @@ export const buildMediaSummary = ({
     btn.textContent = asking ? 'Ask' : initialButtonLabel;
     const showControls = !asking && showingSummary;
     btn.style.display = showControls ? 'none' : '';
-    relink.style.display = showControls && checkRateLimit().count < RL_MAX ? '' : 'none';
+    relink.style.display = showControls ? '' : 'none';
   };
 
   const runSummary = async () => {
@@ -969,7 +968,6 @@ export const buildMediaSummary = ({
       const data = await llmSummarize(texts, isComputed(summaryPrompt) ? summaryPrompt(texts) : summaryPrompt, MEDIA_SUMMARY_SCHEMA, drafts.push)
         .finally(drafts.stop);
 
-      void bumpRateLimit();
 
       if (summaryCacheKey) cacheSet(summaryCacheKey, data);
       draw(data);
@@ -1015,7 +1013,7 @@ export const buildMediaSummary = ({
 
     try {
       await askReviews({
-        question, search: searchAsk?.search, qaKey: ask.qaCacheKey, limited: true,
+        question, search: searchAsk?.search, qaKey: ask.qaCacheKey,
         live: () => body.isConnected,
         transport: async (canSearch) => {
           btn.disabled = true;

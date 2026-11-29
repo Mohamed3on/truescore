@@ -2,36 +2,11 @@ import { DirectChatTransport, jsonSchema, ToolLoopAgent, type ChatTransport, typ
 import { salvageString, salvageStringArray, searchesLeft, searchReviewsTool, writeObject, writeText, type AskMessage } from '@truescore/gmaps-shared';
 import { modelCall } from '@truescore/gmaps-shared/models';
 import { getActiveLLM } from './config';
-import { storeGet, storeSet } from './cache';
 
 // Every LLM call the extension makes itself (retail and book pages; Google Maps
 // asks the server), on the popup's model and key, via AI SDK.
 
 const PROVIDER_LABEL = { gemini: 'Gemini', openai: 'OpenAI', deepseek: 'DeepSeek', anthropic: 'Anthropic' };
-
-// The popup key's day of summaries and Answers, counted: past RL_MAX the
-// summary widgets stop offering Re-summarize.
-const RL_KEY = 'ars-gemini-rate-limit';
-export const RL_MAX = 20;
-
-type RateLimit = { count: number; resetAt: number };
-
-const fresh = (rl: RateLimit | null): RateLimit =>
-  rl && Date.now() <= rl.resetAt ? rl : { count: 0, resetAt: Date.now() + 86400000 };
-
-// The stored count, mirrored here so the widgets can check it as they draw.
-let rateLimit: RateLimit = fresh(null);
-
-void storeGet(RL_KEY).then((saved) => { rateLimit = fresh(saved); });
-
-export const checkRateLimit = (): RateLimit => (rateLimit = fresh(rateLimit));
-
-// Counted against the stored value, so other tabs' runs since this page loaded count too.
-export const bumpRateLimit = async (): Promise<void> => {
-  const rl = fresh(await storeGet(RL_KEY));
-  rateLimit = { ...rl, count: rl.count + 1 };
-  await storeSet(RL_KEY, rateLimit);
-};
 
 // The popup's provider and key, on that provider's settings (gmaps-shared/models.ts).
 const activeModel = async () => {

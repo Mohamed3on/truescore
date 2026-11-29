@@ -18,7 +18,6 @@ mock.module('./jev', () => ({
 
 const { askReviews } = await import('./review-ask');
 const { findQA } = await import('./qa-history');
-const { checkRateLimit } = await import('./llm');
 
 // A chat transport that answers each round with the given chunks.
 const transport = (...rounds: UIMessageChunk[][]) => {
@@ -127,10 +126,9 @@ describe('askReviews', () => {
     expect(replay.answeredAt).toBeNumber();
   });
 
-  test('with no Search it answers in one pass, kept and counted', async () => {
+  test('with no Search it answers in one pass, and keeps it', async () => {
     const { t, sent } = transport([{ type: 'start' }, ...text('a', 'Fits true to size.'), { type: 'finish' }]);
     let canSearch: boolean | undefined;
-    const before = checkRateLimit().count;
 
     const view = await askReviews({
       question: 'Sizing?', transport: async (can) => {
@@ -138,13 +136,12 @@ describe('askReviews', () => {
 
         return t;
       }, live: () => true,
-      mount: () => () => {}, qaKey: 'ask-test', limited: true,
+      mount: () => () => {}, qaKey: 'ask-test',
     });
 
     expect(canSearch).toBe(false);
     expect(sent).toHaveLength(1);
     expect(view.text).toBe('Fits true to size.');
     expect((await findQA('ask-test', 'sizing'))?.a).toBe('Fits true to size.');
-    expect(checkRateLimit().count).toBe(before + 1);
   });
 });
