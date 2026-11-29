@@ -587,6 +587,11 @@ const buildReviewFilters = (
   return wrapper;
 };
 
+// Booking measures the rooms table's offset for its sticky header and Reserve
+// column only on load and resize; the panel growing above it leaves that stale,
+// so the header sticks while the table is still in view, its row left blank.
+const remeasureHost = new ResizeObserver(() => window.dispatchEvent(new Event('resize')));
+
 const mountPanel = (panel: HTMLElement) => {
   const galleryMount = document.querySelector('.k2-hp--gallery-header #hotel_main_content')
     || document.querySelector('.k2-hp--gallery-header');
@@ -602,6 +607,9 @@ const mountPanel = (panel: HTMLElement) => {
     existing?.remove();
     mount.appendChild(panel);
   }
+
+  remeasureHost.disconnect();
+  remeasureHost.observe(panel);
 };
 
 const renderLoadingPanel = (
