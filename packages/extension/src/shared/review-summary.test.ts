@@ -146,6 +146,13 @@ test("a complaint scores its own reviews' stars, when the texts carry them", asy
     await new Promise((r) => setTimeout(r, 50));
     expect(panel.querySelector('.ars-complaint-score')?.textContent).toBe('TrueScore 0 (25%)');
 
+    // A summary saved before receipts kept stars: read from its quotes.
+    const saved = { ...parsed, receipts: { 'Plane noise': { n: 3, quotes: ['5★ a', '5★ b', '5★ c'] } } };
+    const old = document.createElement('div');
+    renderStructuredSummary(old, saved, () => null);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(old.querySelector('.ars-complaint-score')?.textContent).toBe('TrueScore 3 (100%)');
+
     // Texts without stars: the count alone.
     expect((await withReceipts(parsed, rated.map((t) => t.slice(3)))).receipts['Plane noise'].five).toBeUndefined();
   } finally {

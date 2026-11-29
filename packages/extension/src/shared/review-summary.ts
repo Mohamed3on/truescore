@@ -77,6 +77,13 @@ type Receipt = { n: number; quotes: string[]; five?: number; one?: number };
 // A review the model reads with its stars first ("5★ …", as Airbnb's are).
 const starsOf = (text: string): number | null => Number(/^([1-5])★ /.exec(text)?.[1]) || null;
 
+// How many of these reviews gave 5★ and 1★, when every one's stars are known.
+const starSplit = (texts: string[]): { five: number; one: number } | null => {
+  const stars = texts.map(starsOf);
+
+  return stars.length && stars.every(Boolean) ? { five: stars.filter((n) => n === 5).length, one: stars.filter((n) => n === 1).length } : null;
+};
+
 type Rival = { name: string; aliases: string[]; why: string };
 
 // A divided topic as the model writes it, and, once its sides are checked, the
@@ -134,15 +141,7 @@ export const withReceipts = async (parsed: any, reviews: string[], search?: Sear
     const r = checked.points[i];
 
     if (!r) return;
-    const receipt: Receipt = { n: r.support, quotes: r.quotes };
-    const stars = reads[0]?.[i]?.map((index) => starsOf(texts[index]!));
-
-    if (stars?.length && stars.every(Boolean)) {
-      receipt.five = stars.filter((n) => n === 5).length;
-      receipt.one = stars.filter((n) => n === 1).length;
-    }
-
-    receipts[p] = receipt;
+    receipts[p] = { n: r.support, quotes: r.quotes, ...starSplit(reads[0]?.[i]?.map((index) => texts[index]!) ?? []) };
   });
 
   const divided = topics.flatMap((t): Divided[] => {
@@ -182,8 +181,14 @@ const receiptFor = (item: HTMLElement, { n, quotes }: Receipt, checkedOf: number
 
 // A complaint's reviews scored like the item itself: when most who raise it
 // still gave 5★, it didn't spoil their stay.
-const complaintScore = ({ n, five, one }: Receipt): HTMLElement | null => {
-  if (five == null || one == null) return null;
+// A summary checked before receipts kept their stars has them in its quotes,
+// when those are all of its reviews.
+const complaintScore = (receipt: Receipt): HTMLElement | null => {
+  const { n, quotes } = receipt;
+  const split = receipt.five != null && receipt.one != null ? { five: receipt.five, one: receipt.one } : quotes.length === n ? starSplit(quotes) : null;
+
+  if (!split) return null;
+  const { five, one } = split;
   const nps = ((five - one) / n) * 100;
   const badge = el('span', 'ars-complaint-score', `TrueScore ${addCommas(netScore(five - one, n))} (${Math.round(nps)}%)`);
   badge.style.color = npsColor(nps);
