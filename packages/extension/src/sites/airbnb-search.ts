@@ -1,26 +1,51 @@
 import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
+import { cacheGetMaybe, cacheSetMaybe } from '../shared/cache';
 import { setupScoreGrid } from '../shared/score-grid';
 import { extendFirstSearchPage } from './airbnb-search-extra';
 
 const CARD = '[data-testid="card-container"]';
 const cache = new Map<string, Promise<AirbnbStats | null>>();
-const waiting: (() => void)[] = [];
+const STATS_TTL = 7 * 24 * 60 * 60 * 1000;
+
+// Airbnb took ~120 listing requests at once, then refused a burst of ~200.
+const MAX_ACTIVE = 24;
+const queue: { priority: number; start: () => void }[] = [];
 let active = 0;
 const PDP_SECTIONS_HASH = 'e684d30a625b62ffc44534b933a39e82ca704d9176de1e27eaffa02dd68df990';
 
-// Search data has no per-star shares. Keep listing requests modest while the
-// cards score progressively.
-const withFetchSlot = async <T>(work: () => Promise<T>): Promise<T> => {
-  if (active >= 4) await new Promise<void>((resolve) => waiting.push(resolve));
-  else active++;
+// Search data has no per-star shares, so each card costs a listing request.
+// Requests queue for a slot, and the highest priority waiting goes next.
+const pump = () => {
+  while (active < MAX_ACTIVE && queue.length) {
+    const best = queue.reduce((top, entry, i) => (entry.priority > queue[top].priority ? i : top), 0);
+    active++;
+    queue.splice(best, 1)[0].start();
+  }
+};
+
+const withFetchSlot = async <T>(priority: number, work: () => Promise<T>): Promise<T> => {
+  // Pump on the next task, so cards that ask together are ordered together.
+  await new Promise<void>((start) => {
+    queue.push({ priority, start });
+    setTimeout(pump);
+  });
 
   try { return await work(); }
   finally {
-    const next = waiting.shift();
-
-    if (next) next(); // Hand the occupied slot directly to the next request.
-    else active--;
+    active--;
+    pump();
   }
+};
+
+// The host's "4.92 (123)" rating line; our extra cards carry the same text.
+const ratingLine = (card: Element): Element | undefined => [...card.querySelectorAll('span[aria-hidden="true"], .ts-air-extra-rating')]
+  .find((span) => /^\d[\d.,]*\s*\(\d/.test(span.textContent?.trim() || ''));
+
+// Score the likeliest leaders first: many reviews at a high rating.
+const priorityOf = (card: Element): number => {
+  const [, rating = '0', count = '0'] = ratingLine(card)?.textContent?.trim().match(/^([\d.,]+)\s*\(([\d.,\s]+)\)/) || [];
+
+  return Number(rating.replace(',', '.')) * Math.log1p(Number(count.replace(/\D/g, '')));
 };
 
 const listingId = (card: Element): string | null => {
@@ -84,16 +109,27 @@ const statsFromPage = async (id: string): Promise<AirbnbStats | null> => {
   return airbnbStats(page.getElementById('data-deferred-state-0')?.textContent || 'null');
 };
 
-const statsForListing = (id: string): Promise<AirbnbStats | null> => {
+const statsForListing = (id: string, priority: number): Promise<AirbnbStats | null> => {
   const cached = cache.get(id);
 
   if (cached) return cached;
 
-  const pending = withFetchSlot(async () => {
-    const apiStats = await statsFromApi(id).catch(() => undefined);
+  const pending = (async () => {
+    const key = `airbnb_stats_${id}`;
+    const stored = await cacheGetMaybe(key, STATS_TTL);
 
-    return apiStats !== undefined ? apiStats : statsFromPage(id);
-  }).catch(() => {
+    if (stored) return stored.value;
+
+    const stats = await withFetchSlot(priority, async () => {
+      const apiStats = await statsFromApi(id).catch(() => undefined);
+
+      return apiStats !== undefined ? apiStats : statsFromPage(id);
+    });
+
+    void cacheSetMaybe(key, stats);
+
+    return stats;
+  })().catch(() => {
     cache.delete(id); // Let the grid's backoff retry a transient failure.
 
     return null;
@@ -111,7 +147,7 @@ setupScoreGrid({
     const id = listingId(card);
 
     if (!id) return null;
-    const stats = await statsForListing(id);
+    const stats = await statsForListing(id, priorityOf(card));
 
     return stats && { score: stats.score, nps: stats.nps, total: stats.count };
   },
@@ -128,10 +164,7 @@ setupScoreGrid({
 
     // The visible host rating has no stable test ID. Its hidden spoken label
     // sits next to this numeric span; fall back to the listing title if absent.
-    const rating = [...card.querySelectorAll('span[aria-hidden="true"]')]
-      .find((span) => /^\d[\d.,]*\s*\(\d/.test(span.textContent?.trim() || ''));
-
-    (rating?.parentElement || card.querySelector('[data-testid="listing-card-title"]') || card).append(badge);
+    (ratingLine(card)?.parentElement || card.querySelector('[data-testid="listing-card-title"]') || card).append(badge);
   },
   // A search grid can contain a "similar dates" carousel as one child. Rank
   // its cards in their own row, but never treat the entire carousel as a card.

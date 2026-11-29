@@ -1,9 +1,20 @@
 import { structuralContainers } from '../shared/score-grid';
-import { expectMount } from '../shared/breakage';
+import { expectMount, reportMount } from '../shared/breakage';
 
 const CARD = '[data-testid="card-container"]';
-const SEARCH_HASH = '0afc7d440ee66286e44038530dc8d2af77d795e434e5cc5c8a8034c93cb377cf';
-const PAGE_SIZE = 36;
+const SEARCH_HASH = '721e300ca0bb1d5b980854763b64af3e53a7c2eb05bc6eb8c9cc032f835e2dfb';
+
+// The most one StaysSearch request returns, and how many we load at once.
+const PAGE_SIZE = 40;
+const PAGES = 3;
+
+// Airbnb's search cursor: a base64 JSON offset into the result list.
+const cursorAt = (offset: number) => btoa(JSON.stringify({ section_offset: 0, items_offset: offset, version: 1 }));
+
+const itemsOffset = (url: string): number => {
+  try { return Number(JSON.parse(atob(new URL(url).searchParams.get('cursor') || '')).items_offset) || 0; }
+  catch { return 0; }
+};
 
 type SearchListing = {
   demandStayListing?: { id?: string };
@@ -28,8 +39,10 @@ const mainGrid = (): Element | null => {
 
 type SearchFilter = { filterName: string; filterValues: string[] };
 
-// The page's own StaysSearch variables, sent back whole with only the filters rewritten.
-type StaysSearchVariables = { staysSearchRequest?: { rawParams?: SearchFilter[] } };
+// The page's own StaysSearch variables, sent back whole with only the filters and cursor rewritten.
+type SearchRequest = { rawParams?: SearchFilter[]; cursor?: string };
+
+type StaysSearchVariables = { staysSearchRequest?: SearchRequest; staysMapSearchRequestV2?: SearchRequest };
 
 const deferredVariables = async (url: string, initialUrl: string): Promise<StaysSearchVariables | null> => {
   let state = document.getElementById('data-deferred-state-0')?.textContent;
@@ -58,32 +71,57 @@ const loadResults = async (url: string, initialUrl: string): Promise<{ listings:
 
   if (!apiKey || !variables?.staysSearchRequest?.rawParams) return null;
   // Airbnb adds its default 18-item filter before URL filters. Replace every
-  // copy so the server returns two pages of native search data in one request.
+  // copy so each request returns the most listings it can.
   const params = variables.staysSearchRequest.rawParams;
   variables.staysSearchRequest.rawParams = [
-    ...params.filter((param) => param.filterName !== 'itemsPerGrid'),
+    ...params.filter((param) => param.filterName !== 'itemsPerGrid' && param.filterName !== 'cursor'),
     { filterName: 'itemsPerGrid', filterValues: [String(PAGE_SIZE)] },
   ];
 
-  const response = await fetch(`/api/v3/StaysSearch/${SEARCH_HASH}?operationName=StaysSearch`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Airbnb-API-Key': apiKey, 'X-CSRF-Without-Token': '1' },
-    body: JSON.stringify({
-      operationName: 'StaysSearch',
-      variables,
-      extensions: { persistedQuery: { version: 1, sha256Hash: SEARCH_HASH } },
-    }),
+  // Every page's cursor is known up front, so all pages load at once.
+  const page = async (index: number): Promise<SearchListing[] | null> => {
+    const cursor = cursorAt(index * PAGE_SIZE);
+    const body = structuredClone(variables);
+    body.staysSearchRequest!.cursor = cursor;
+
+    if (body.staysMapSearchRequestV2) body.staysMapSearchRequestV2.cursor = cursor;
+
+    const response = await fetch(`/api/v3/StaysSearch/${SEARCH_HASH}?operationName=StaysSearch`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Airbnb-API-Key': apiKey, 'X-CSRF-Without-Token': '1' },
+      body: JSON.stringify({
+        operationName: 'StaysSearch',
+        variables: body,
+        extensions: { persistedQuery: { version: 1, sha256Hash: SEARCH_HASH } },
+      }),
+    });
+
+    if (!response.ok) return null;
+    const listings = (await response.json())?.data?.presentation?.staysSearch?.results?.searchResults;
+
+    return Array.isArray(listings) ? listings : null;
+  };
+
+  const pages = await Promise.all(Array.from({ length: PAGES }, (_, index) => page(index).catch(() => null)));
+  // A first page with no results means Airbnb changed the query (its hash, most often).
+  reportMount('search-query', !!pages[0]);
+
+  if (!pages[0]) return null;
+  const seen = new Set<string>();
+
+  const listings = pages.flatMap((listings) => listings || []).filter((listing) => {
+    const id = listingId(listing);
+
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+
+    return true;
   });
 
-  if (!response.ok) return null;
-  const results = (await response.json())?.data?.presentation?.staysSearch?.results;
-
-  if (!Array.isArray(results?.searchResults) || results.searchResults.length <= PAGE_SIZE / 2) return null;
-
   return {
-    listings: results.searchResults.slice(PAGE_SIZE / 2),
-    nextCursor: results.paginationInfo?.pageCursors?.[1],
+    listings,
+    nextCursor: pages[PAGES - 1]?.length === PAGE_SIZE ? cursorAt(PAGES * PAGE_SIZE) : undefined,
   };
 };
 
@@ -210,13 +248,7 @@ export const extendFirstSearchPage = (): void => {
   };
 
   const useCombinedPageAsPrevious = (url: string) => {
-    const cursor = new URL(url).searchParams.get('cursor');
-    let offset = 0;
-
-    try { offset = JSON.parse(atob(cursor || '')).items_offset; }
-    catch { return; }
-
-    if (offset !== PAGE_SIZE) return;
+    if (itemsOffset(url) !== PAGES * PAGE_SIZE) return;
     const previous = document.querySelector<HTMLAnchorElement>('a[aria-label="Previous page"]');
 
     if (!previous) return;
@@ -245,7 +277,7 @@ export const extendFirstSearchPage = (): void => {
   const refresh = async () => {
     const url = location.href;
 
-    if (new URL(url).searchParams.has('cursor')) {
+    if (itemsOffset(url) > 0) {
       generation++;
       loadedUrl = url;
       cards = [];
