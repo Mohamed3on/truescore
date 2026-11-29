@@ -4,9 +4,15 @@ import { expectMount, reportMount } from '../shared/breakage';
 const CARD = '[data-testid="card-container"]';
 const SEARCH_HASH = '721e300ca0bb1d5b980854763b64af3e53a7c2eb05bc6eb8c9cc032f835e2dfb';
 
-// The most one StaysSearch request returns, and how many we load at once.
-const PAGE_SIZE = 40;
+// Airbnb's pages hold 18 listings, and its search pages open only at a multiple
+// of 18 up to page 15 (any other cursor falls back to page one). A request
+// returns at most 40, so each page loads 3 × 36 = 108 from its own cursor on.
+const NATIVE_PAGE = 18;
+const LAST_OFFSET = 14 * NATIVE_PAGE;
+const PAGE_SIZE = 2 * NATIVE_PAGE;
 const PAGES = 3;
+const BLOCK = PAGE_SIZE * PAGES;
+const PAGER = 'nav[aria-label="Search results pagination"]';
 
 // Airbnb's search cursor: a base64 JSON offset into the result list.
 const cursorAt = (offset: number) => btoa(JSON.stringify({ section_offset: 0, items_offset: offset, version: 1 }));
@@ -79,8 +85,10 @@ const loadResults = async (url: string, initialUrl: string): Promise<{ listings:
   ];
 
   // Every page's cursor is known up front, so all pages load at once.
+  const start = itemsOffset(url);
+
   const page = async (index: number): Promise<SearchListing[] | null> => {
-    const cursor = cursorAt(index * PAGE_SIZE);
+    const cursor = cursorAt(start + index * PAGE_SIZE);
     const body = structuredClone(variables);
     body.staysSearchRequest!.cursor = cursor;
 
@@ -121,7 +129,7 @@ const loadResults = async (url: string, initialUrl: string): Promise<{ listings:
 
   return {
     listings,
-    nextCursor: pages[PAGES - 1]?.length === PAGE_SIZE ? cursorAt(PAGES * PAGE_SIZE) : undefined,
+    nextCursor: pages[PAGES - 1]?.length === PAGE_SIZE && start + BLOCK <= LAST_OFFSET ? cursorAt(start + BLOCK) : undefined,
   };
 };
 
@@ -158,6 +166,7 @@ const ensureStyles = (): void => {
     .ts-air-extra-rating { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
     .ts-air-extra-subtitle { color: #6a6a6a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ts-air-extra-price { margin-top: 4px; font-weight: 600; }
+    .ts-air-paged > div > :not([aria-label="Previous"], [aria-label="Next"]), .ts-air-last [aria-label="Next"] { display: none !important; }
   `;
   document.head.append(style);
 };
@@ -217,7 +226,7 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   return wrapper;
 };
 
-export const extendFirstSearchPage = (): void => {
+export const extendSearchPage = (): void => {
   const initialUrl = location.href;
   let loadedUrl = '';
   let cards: HTMLElement[] = [];
@@ -245,18 +254,25 @@ export const extendFirstSearchPage = (): void => {
       link.href = link.dataset.tsAirOriginalHref;
       delete link.dataset.tsAirOriginalHref;
     }
+
+    document.querySelector(PAGER)?.classList.remove('ts-air-paged', 'ts-air-last');
   };
 
-  const useCombinedPageAsPrevious = (url: string) => {
-    if (itemsOffset(url) !== PAGES * PAGE_SIZE) return;
-    const previous = document.querySelector<HTMLAnchorElement>('a[aria-label="Previous page"]');
+  // Point a pager arrow at a cursor, or at the first page when there is none.
+  const pointPagerLink = (label: string, cursor: string | null) => {
+    const link = document.querySelector<HTMLAnchorElement>(`${PAGER} a[aria-label="${label}"]`);
 
-    if (!previous) return;
-    previous.dataset.tsAirOriginalHref ||= previous.href;
-    const firstPage = new URL(previous.dataset.tsAirOriginalHref);
-    firstPage.searchParams.delete('cursor');
-    firstPage.searchParams.delete('pagination_search');
-    previous.href = firstPage.href;
+    if (!link) return;
+    link.dataset.tsAirOriginalHref ||= link.href;
+    const url = new URL(link.dataset.tsAirOriginalHref);
+
+    if (cursor) url.searchParams.set('cursor', cursor);
+    else {
+      url.searchParams.delete('cursor');
+      url.searchParams.delete('pagination_search');
+    }
+
+    link.href = url.href;
   };
 
   const mount = (grid: Element) => {
@@ -264,30 +280,20 @@ export const extendFirstSearchPage = (): void => {
     const existing = new Set([...grid.querySelectorAll<HTMLElement>('.ts-air-extra')].map((card) => card.dataset.tsAirId));
 
     for (const card of cards) if (!existing.has(card.dataset.tsAirId)) grid.append(card);
-    const next = document.querySelector<HTMLAnchorElement>('a[aria-label="Next page"]');
+    // Airbnb's numbered links step 18 listings at a time, inside what we show:
+    // keep only the arrows, stepping a whole block.
+    const start = itemsOffset(location.href);
+    const pager = document.querySelector(PAGER);
+    pager?.classList.add('ts-air-paged');
+    pager?.classList.toggle('ts-air-last', !nextCursor);
 
-    if (next && nextCursor) {
-      next.dataset.tsAirOriginalHref ||= next.href;
-      const url = new URL(next.dataset.tsAirOriginalHref);
-      url.searchParams.set('cursor', nextCursor);
-      next.href = url.href;
-    }
+    if (nextCursor) pointPagerLink('Next', nextCursor);
+
+    if (start > 0) pointPagerLink('Previous', start > BLOCK ? cursorAt(start - BLOCK) : null);
   };
 
   const refresh = async () => {
     const url = location.href;
-
-    if (itemsOffset(url) > 0) {
-      generation++;
-      loadedUrl = url;
-      cards = [];
-      nextCursor = undefined;
-      removeExtras();
-      useCombinedPageAsPrevious(url);
-
-      return;
-    }
-
     const grid = mainGrid();
 
     if (!grid) return;

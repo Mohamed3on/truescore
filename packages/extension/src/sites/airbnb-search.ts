@@ -1,7 +1,7 @@
 import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
 import { cacheGetMaybe, cacheSetMaybe } from '../shared/cache';
 import { setupScoreGrid } from '../shared/score-grid';
-import { extendFirstSearchPage } from './airbnb-search-extra';
+import { extendSearchPage } from './airbnb-search-extra';
 
 const CARD = '[data-testid="card-container"]';
 const cache = new Map<string, Promise<AirbnbStats | null>>();
@@ -171,4 +171,4 @@ setupScoreGrid({
   rankableChild: (child) => child.querySelectorAll(CARD).length <= 1,
 });
 
-extendFirstSearchPage();
+extendSearchPage();
