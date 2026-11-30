@@ -173,28 +173,29 @@ export const rankChildren = (container: Element, rankableChild: (child: Element)
 // it — the picks that trade some volume for a better hit rate. Ratios are
 // compared as displayed (`data-nps-ratio`, whole percent), so a one-point edge
 // counts, even where it can be rounding alone (Amazon rounds 5★ and 1★ apart).
-// With `prices` (one per badge, null when unknown), a badge that ties the best
-// ratio above it is tinted too when it costs less than every tie above it.
+// With `prices` (one per badge, null when unknown), a badge within a point of
+// the best ratio above it is tinted too when it costs less than every badge
+// above it within a point of that best.
 // Returns the tinted badges.
 const BEST_RATIO_MARGIN = 1;
+const BEST_RATIO_TIE = 1;
 const BEST_RATIO_TINT = 'rgba(74, 222, 128, 0.2)';
 
 export const markBestRatios = (badges: (Element | null)[], prices: (number | null)[] = []): HTMLElement[] => {
   const picks: HTMLElement[] = [];
+  const above: { ratio: number; price: number }[] = [];
   let best = -Infinity;
-  // The lowest known price among the badges at the best ratio so far.
-  let cheapest = Infinity;
 
   for (const [i, badge] of badges.entries()) {
     if (!(badge instanceof HTMLElement)) continue;
     const ratio = Number(badge.dataset.npsRatio);
     const price = prices[i] ?? Infinity;
-    const on = ratio >= best + BEST_RATIO_MARGIN || (ratio === best && price < cheapest && cheapest < Infinity);
+    const tied = ratio >= best - BEST_RATIO_TIE;
+    const cheapest = Math.min(...above.flatMap((entry) => (entry.ratio >= best - BEST_RATIO_TIE ? [entry.price] : [])));
+    const on = ratio >= best + BEST_RATIO_MARGIN || (tied && price < cheapest && cheapest < Infinity);
 
-    if (ratio > best) {
-      best = ratio;
-      cheapest = price;
-    } else if (ratio === best) cheapest = Math.min(cheapest, price);
+    if (ratio > best) best = ratio;
+    above.push({ ratio, price });
 
     if (on) picks.push(badge);
     badge.style.background = on ? BEST_RATIO_TINT : '';

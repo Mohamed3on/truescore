@@ -249,8 +249,8 @@ describe('markBestRatios', () => {
     expect(markBestRatios([null, hi, unknown, lo])).toEqual([hi]);
   });
 
-  test('tints a tie at the best ratio only when it is cheaper than every tie above', () => {
-    const badges = [badge(200, 97), badge(150, 97), badge(120, 97), badge(100, 97), badge(90, 96)];
+  test('tints a badge within a point of the best ratio only when it is cheaper than every such badge above', () => {
+    const badges = [badge(200, 97), badge(150, 96), badge(120, 97), badge(100, 97), badge(90, 95)];
     expect(markBestRatios(badges, [500, 400, 450, null, 100])).toEqual([badges[0], badges[1]]);
     expect(markBestRatios(badges, [null, 400])).toEqual([badges[0]]);
   });
