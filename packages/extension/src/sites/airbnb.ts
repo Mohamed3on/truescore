@@ -1,7 +1,7 @@
 import { addCommas, el } from '../shared/utils';
 import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
 import { getActiveLLM } from '../shared/config';
-import { betterAlternativeRule, buildSummarizeWidget, ONE_SIDE_RULE } from '../shared/review-summary';
+import { betterAlternativeRule, buildSummarizeWidget, DIVIDED_RULE } from '../shared/review-summary';
 import { quoteCards } from '../shared/review-search';
 import { createIslandShell } from '../shared/score-island';
 import { expectMount } from '../shared/breakage';
@@ -60,7 +60,7 @@ Focus especially on recurring complaints in the low-rated reviews. Identify spec
 
 Also cover the concrete positives that guests repeatedly describe, drawing from the whole sample. Avoid generic praise. Do not let the larger number of five-star reviews drown out substantiated complaints. Do not claim this sample represents every review or infer a percentage from it.
 
-${ONE_SIDE_RULE}
+${DIVIDED_RULE}
 
 ${betterAlternativeRule('nearby Airbnb stay')}
 
@@ -138,7 +138,7 @@ if (listingId) {
 
   buildSummarizeWidget({
     wrapper,
-    cacheKey: `airbnb-summary-v3-${listingId}`,
+    cacheKey: `airbnb-summary-v4-${listingId}`,
     summaryPrompt: SUMMARY_PROMPT,
     questionPlaceholder: 'Ask about this stay…',
     autoSummarize: true,
