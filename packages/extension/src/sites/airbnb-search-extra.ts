@@ -5,12 +5,12 @@ const CARD = '[data-testid="card-container"]';
 const SEARCH_HASH = '721e300ca0bb1d5b980854763b64af3e53a7c2eb05bc6eb8c9cc032f835e2dfb';
 
 // Airbnb's pages hold 18 listings, and its search pages open only at a multiple
-// of 18 up to page 15 (any other cursor falls back to page one). A request
-// returns at most 40, so each page loads 3 × 36 = 108 from its own cursor on.
+// of 18 up to page 15 (any other cursor falls back to page one), so a search
+// holds at most 270. A request returns at most 40, so 8 × 36 loads them all.
 const NATIVE_PAGE = 18;
 const LAST_OFFSET = 14 * NATIVE_PAGE;
 const PAGE_SIZE = 2 * NATIVE_PAGE;
-const PAGES = 3;
+const PAGES = 8;
 const BLOCK = PAGE_SIZE * PAGES;
 const PAGER = 'nav[aria-label="Search results pagination"]';
 
@@ -114,7 +114,9 @@ const loadResults = async (url: string, initialUrl: string): Promise<{ listings:
     return Array.isArray(listings) ? listings : null;
   };
 
-  const pages = await Promise.all(Array.from({ length: PAGES }, (_, index) => page(index).catch(() => null)));
+  // A cursor past the last page would fall back to page one, so stop there.
+  const count = Math.min(PAGES, Math.floor((LAST_OFFSET - start) / PAGE_SIZE) + 1);
+  const pages = await Promise.all(Array.from({ length: count }, (_, index) => page(index).catch(() => null)));
   // A first page with no results means Airbnb changed the query (its hash, most often).
   reportMount('search-query', !!pages[0]);
 
@@ -132,7 +134,7 @@ const loadResults = async (url: string, initialUrl: string): Promise<{ listings:
 
   return {
     listings,
-    nextCursor: pages[PAGES - 1]?.length === PAGE_SIZE && start + BLOCK <= LAST_OFFSET ? cursorAt(start + BLOCK) : undefined,
+    nextCursor: pages[count - 1]?.length === PAGE_SIZE && start + BLOCK <= LAST_OFFSET ? cursorAt(start + BLOCK) : undefined,
   };
 };
 
