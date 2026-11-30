@@ -697,6 +697,18 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   white-space: pre-wrap;
   word-break: break-word;
 }
+.ars-search-reply {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid #E7E5E4;
+  color: #57534E;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ars-search-reply-by {
+  font-weight: 600;
+  color: #44403C;
+}
 .ars-search-hl {
   background: #FEF3C7;
   color: #1C1917;

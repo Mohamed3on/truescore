@@ -9,6 +9,8 @@ type Review = {
   localizedReview?: { comments?: string | null } | null;
   localizedCommentV2?: { comments?: string | null } | null;
   reviewer?: { firstName?: string | null } | null;
+  reviewee?: { firstName?: string | null } | null;
+  response?: string | null;
   localizedDate?: string | null;
   localizedReviewerLocation?: string | null;
 };
@@ -16,8 +18,9 @@ type Review = {
 type ReviewPage = { reviews: Review[]; metadata?: { reviewsCount?: number } };
 
 // `meta`: the guest, the month they reviewed and where they are from (or how long
-// they have been on Airbnb), for the review card a receipt opens.
-export type AirbnbSampleReview = { rating: number; text: string; meta?: string };
+// they have been on Airbnb), and `reply` the host's answer, for the review
+// card a receipt opens.
+export type AirbnbSampleReview = { rating: number; text: string; meta?: string; reply?: { by?: string; text: string } };
 
 export type AirbnbReviewSample = { reviews: AirbnbSampleReview[]; sampled: number; lowRated: number; total: number };
 
@@ -45,7 +48,8 @@ export const selectAirbnbReviewSample = (lowest: Review[], relevant: Review[], t
 
     if (review.rating < 5) lowRated++;
     const meta = [review.reviewer?.firstName, review.localizedDate, review.localizedReviewerLocation].filter(Boolean).join(' · ');
-    reviews.push({ rating: review.rating, text, ...(meta && { meta }) });
+    const reply = review.response && reviewText(review.response);
+    reviews.push({ rating: review.rating, text, ...(meta && { meta }), ...(reply && { reply: { by: review.reviewee?.firstName || undefined, text: reply } }) });
   }
 
   return { reviews, sampled: reviews.length, lowRated, total: Math.max(total, reviews.length) };

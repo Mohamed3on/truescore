@@ -120,7 +120,7 @@ const appendHighlighted = (parent: HTMLElement, text: string, terms: string[]) =
   }
 };
 
-export interface SearchReviewFields { rating: number; title?: string; body?: string; meta?: string }
+export interface SearchReviewFields { rating: number; title?: string; body?: string; meta?: string; reply?: { by?: string; text: string } }
 
 // The most reviews a site's search downloads, newest first: every review for all
 // but the most reviewed items.
@@ -503,7 +503,7 @@ export const buildSearchSection = <T,>({
 };
 
 // One review card in a `.ars-search-list`: stars + meta header, then the
-// highlighted title and body.
+// highlighted title and body, and the host's reply under it.
 export const buildReviewCard = (r: SearchReviewFields, terms: string[], stance?: Stance) => {
   const card = el('div', 'ars-search-review');
   const head = el('div', 'ars-search-review-head');
@@ -524,6 +524,12 @@ export const buildReviewCard = (r: SearchReviewFields, terms: string[], stance?:
     const body = el('div', 'ars-search-body');
     appendHighlighted(body, r.body, terms);
     card.appendChild(body);
+  }
+
+  if (r.reply) {
+    const reply = el('div', 'ars-search-reply');
+    reply.append(el('span', 'ars-search-reply-by', `${r.reply.by ? `${r.reply.by} replied` : 'Host replied'}: `), r.reply.text);
+    card.appendChild(reply);
   }
 
   return card;
