@@ -49,8 +49,8 @@ describe('chipRowOrder', () => {
     expect(keys(chipRowOrder(chips, ['cosy place', 'meh', 'failed'], true, 50))).toEqual(['bbq', 'cosy place', 'meh', 'failed']);
   });
 
-  test('by star share against the place while any chip is unread', () => {
-    const chips = [chip('a', 'done', 90, 10), chip('b', 'done', 40, 50, read(40, 1)), chip('c', 'done', 60, 5)];
-    expect(keys(chipRowOrder(chips, [], true, 50))).toEqual(['a', 'c', 'b']);
+  test('read chips by net, the unread after them by star share against the place', () => {
+    const chips = [chip('a', 'done', 90, 10), chip('b', 'done', 40, 50, read(40, 1)), chip('c', 'done', 60, 5), chip('d', 'done', 0, 200, read(150, 120))];
+    expect(keys(chipRowOrder(chips, [], true, 50))).toEqual(['b', 'd', 'a', 'c']);
   });
 });

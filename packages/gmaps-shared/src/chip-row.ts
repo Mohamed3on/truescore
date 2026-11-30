@@ -3,7 +3,7 @@
 // everything is in. Each client builds its own chips; the pooling, the order and
 // the motion between renders are the same, so they live here.
 import { isTrusted, mergeByReviewId, sortChipsByImpact, statsForReviews, type ChipLike, type Review } from './index';
-import { countStances, opinionPct, opinionsOf, type Stance, type StanceCounts } from './stance';
+import { countStances, opinionsOf, type Stance, type StanceCounts } from './stance';
 
 export type ChipState = 'loading' | 'done' | 'error';
 
@@ -34,25 +34,26 @@ export const pooledReads = (a: Reads, b: Reads) => {
 
 // The row's order. While anything is still loading it keeps the order it had
 // (`prev`, by key), so nothing moves under a thumb; newcomers join at the end,
-// ranked among themselves. Once everything is in it sorts once. Ranked: by what
-// reviewers say when every chip is read (the praise share among those taking a
-// side, weighted by how many do), else by star share against the place's own
-// score; then any that failed, then any still loading.
+// ranked among themselves. Once everything is in it sorts once. Ranked: the
+// chips Jev has read by the net they show (praise − complaints), then by share;
+// then the unread, by star share against the place's own score — a different
+// measure, so never interleaved; then any that failed, then any still loading.
 export type RowChip = ChipLike & { key: string; state: ChipState; stance?: StanceCounts };
 
 export const chipRowOrder = <T extends RowChip>(chips: T[], prev: string[], settled: boolean, overallPct: number): T[] => {
   const rank = (cs: T[]) => {
     const done = cs.filter((c) => c.state === 'done');
 
-    const sorted = done.every((c) => c.stance)
-      ? sortChipsByImpact(done.map((c) => {
-        const o = opinionsOf(c.stance!);
+    const read = done.flatMap((c) => (c.stance ? [{ c, o: opinionsOf(c.stance) }] : []))
+      .sort((a, b) => (b.o.net - a.o.net) || (b.o.share - a.o.share))
+      .map((r) => r.c);
 
-        return { c, score: { scorePct: opinionPct(o) }, count: o.pos + o.neg };
-      }), 0).map((r) => r.c)
-      : sortChipsByImpact(done, overallPct);
-
-    return [...sorted, ...cs.filter((c) => c.state === 'error'), ...cs.filter((c) => c.state === 'loading')];
+    return [
+      ...read,
+      ...sortChipsByImpact(done.filter((c) => !c.stance), overallPct),
+      ...cs.filter((c) => c.state === 'error'),
+      ...cs.filter((c) => c.state === 'loading'),
+    ];
   };
 
   if (settled) return rank(chips);
