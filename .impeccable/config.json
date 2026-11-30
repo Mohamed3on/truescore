@@ -8,6 +8,24 @@
         "value": "lato",
         "createdAt": "2026-09-03T18:33:03.832Z",
         "reason": "Pre-existing goodreads.ts panel styling: Lato is Goodreads' own body font, chosen to mirror the host page (with Merriweather headings + beige/teal palette), not as a generic default. Not introduced by this change."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "lato",
+        "createdAt": "2026-11-30T10:20:58.355Z",
+        "reason": "DESIGN.md: on Goodreads the ledger wears the host's clothes (its Lato and Merriweather); Proxima Nova is Goodreads' own UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "merriweather",
+        "createdAt": "2026-11-30T10:20:58.368Z",
+        "reason": "DESIGN.md: on Goodreads the ledger wears the host's clothes (its Lato and Merriweather); Proxima Nova is Goodreads' own UI font"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "proxima nova",
+        "createdAt": "2026-11-30T10:20:58.380Z",
+        "reason": "DESIGN.md: on Goodreads the ledger wears the host's clothes (its Lato and Merriweather); Proxima Nova is Goodreads' own UI font"
       }
     ]
   }

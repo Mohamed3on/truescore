@@ -75,8 +75,9 @@ const STYLES = `
     gap: 3px;
     width: max-content;
     max-width: 300px;
-    padding: 10px 12px;
+    padding: 9px 11px;
     background: #fff;
+    border: 1px solid transparent;
     border-radius: 8px;
     box-shadow: 0 0 0 1px rgba(30, 25, 21, .08), 0 8px 24px rgba(30, 25, 21, .12);
     opacity: 0;
@@ -124,7 +125,7 @@ const STYLES = `
     flex-wrap: wrap;
   }
   .gr-similar-sub a { color: #00635d; text-decoration: none; }
-  .gr-similar-sub a:hover { text-decoration: underline; }
+  @media (hover: hover) and (pointer: fine) { .gr-similar-sub a:hover { text-decoration: underline; } }
   .gr-similar-ref strong { color: #382110; font-weight: 700; }
 
   .gr-similar-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -138,10 +139,12 @@ const STYLES = `
     border-radius: 6px;
     transition: border-color .15s ease, transform .15s ease, box-shadow .15s ease;
   }
-  .gr-similar-item:hover {
-    border-color: #00635d;
-    box-shadow: 0 2px 8px rgba(0, 99, 93, .1);
-    transform: translateX(2px);
+  @media (hover: hover) and (pointer: fine) {
+    .gr-similar-item:hover {
+      border-color: #00635d;
+      box-shadow: 0 2px 8px rgba(0, 99, 93, .1);
+      transform: translateX(2px);
+    }
   }
   .gr-similar-cover {
     width: 44px;
@@ -165,7 +168,7 @@ const STYLES = `
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .gr-similar-title:hover { color: #00635d !important; text-decoration: none; }
+  @media (hover: hover) and (pointer: fine) { .gr-similar-title:hover { color: #00635d !important; text-decoration: none; } }
   .gr-similar-author { font-size: 12px; color: #8b7355; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The viewer's own shelf for a pick, read off the shelf row: Goodreads' words, its green. */
   .gr-similar-shelf-tag {
@@ -223,12 +226,12 @@ const STYLES = `
     transition: opacity .15s ease, color .15s ease;
   }
   .gr-similar-item:hover .gr-ignore, .gr-ignore:focus-visible { opacity: 1; }
-  .gr-ignore:hover { color: #c24a32; }
+  @media (hover: hover) and (pointer: fine) { .gr-ignore:hover { color: #c24a32; } }
   .gr-ignored-list { margin-top: 8px; }
   .gr-ignored-list .gr-similar-item { opacity: .45; }
   .gr-ignored-list .gr-similar-title { text-decoration: line-through; }
   .gr-ignored-list .gr-ignore { opacity: .55; }
-  .gr-ignored-list .gr-ignore:hover { opacity: 1; color: #00635d; }
+  @media (hover: hover) and (pointer: fine) { .gr-ignored-list .gr-ignore:hover { opacity: 1; color: #00635d; } }
 
   .gr-winner {
     display: flex;
@@ -255,7 +258,7 @@ const STYLES = `
     color: inherit !important;
     white-space: nowrap;
   }
-  .gr-winner-source:hover { opacity: 1; text-decoration: underline; }
+  @media (hover: hover) and (pointer: fine) { .gr-winner-source:hover { opacity: 1; text-decoration: underline; } }
 
   .gr-progress {
     display: flex;
@@ -291,7 +294,7 @@ const STYLES = `
     user-select: none;
     display: inline-block;
   }
-  .gr-debug-toggle:hover, .gr-fold-toggle:hover { color: #382110; }
+  @media (hover: hover) and (pointer: fine) { .gr-debug-toggle:hover, .gr-fold-toggle:hover { color: #382110; } }
   .gr-debug-content {
     font-family: 'SF Mono', Menlo, Monaco, Consolas, monospace;
     font-size: 11px;
@@ -305,6 +308,9 @@ const STYLES = `
     white-space: pre-wrap;
     max-height: 300px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #d6cdbf transparent;
   }
 
   .gr-summary {
@@ -326,7 +332,7 @@ const STYLES = `
     letter-spacing: -.01em;
   }
   .gr-summary-relink { font-size: 12px; color: #00635d; cursor: pointer; user-select: none; }
-  .gr-summary-relink:hover { text-decoration: underline; }
+  @media (hover: hover) and (pointer: fine) { .gr-summary-relink:hover { text-decoration: underline; } }
   .gr-summary-btn {
     flex-shrink: 0;
     white-space: nowrap;
@@ -340,7 +346,7 @@ const STYLES = `
     cursor: pointer;
     transition: background .15s ease;
   }
-  .gr-summary-btn:hover { background: #00524d; }
+  @media (hover: hover) and (pointer: fine) { .gr-summary-btn:hover { background: #00524d; } }
   .gr-summary-btn:disabled { opacity: .6; cursor: default; }
   /* The verdict leads unlabelled; each point hangs off its stance mark, which
      stands in for a section label. */
@@ -385,7 +391,7 @@ const STYLES = `
     white-space: nowrap;
     transition: border-color .15s ease;
   }
-  .gr-summary-qa-chip:hover { border-color: #00635d; }
+  @media (hover: hover) and (pointer: fine) { .gr-summary-qa-chip:hover { border-color: #00635d; } }
 
   /* Review search — the shared .ars-search-* section, in Goodreads' palette. */
   .ars-search-section {
@@ -434,7 +440,7 @@ const STYLES = `
     cursor: pointer;
     transition: border-color .15s ease;
   }
-  .ars-summarize-btn:hover { border-color: #00635d; }
+  @media (hover: hover) and (pointer: fine) { .ars-summarize-btn:hover { border-color: #00635d; } }
   .ars-summarize-btn:disabled { opacity: .55; cursor: default; }
   .ars-summary-panel { font-size: 14px; line-height: 1.55; color: #382110; }
   .ars-summary-panel p { margin: 0 0 8px 0; }
@@ -445,6 +451,9 @@ const STYLES = `
     gap: 8px;
     max-height: 380px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #d6cdbf transparent;
     padding-right: 4px;
   }
   .ars-search-review {
@@ -482,7 +491,7 @@ const STYLES = `
     cursor: pointer;
     transition: border-color .15s ease;
   }
-  .ars-ask-search:hover:not(:disabled) { border-color: #00635d; }
+  @media (hover: hover) and (pointer: fine) { .ars-ask-search:hover:not(:disabled) { border-color: #00635d; } }
   .ars-ask-search:disabled { cursor: default; }
   .ars-ask-search-label,
   .ars-ask-reading:empty::before { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #8b7355; white-space: nowrap; }

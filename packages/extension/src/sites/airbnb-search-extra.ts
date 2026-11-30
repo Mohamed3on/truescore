@@ -165,11 +165,11 @@ const ensureStyles = (): void => {
     .ts-air-extra-photo a, .ts-air-extra-photo [data-testid="listing-image"], .ts-air-extra-photo img { display: block; width: 100%; height: 100%; }
     .ts-air-extra-photo img { object-fit: cover; }
     .ts-air-extra-photo a:focus-visible { outline: 2px solid #222; outline-offset: -4px; border-radius: 20px; }
-    .ts-air-extra-badge { position: absolute; top: 14px; left: 12px; padding: 7px 14px; border-radius: 16px; background: rgb(255 255 255 / 0.925); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01), 0 2px 4px rgb(0 0 0 / 0.08); font-size: 14px; line-height: 18px; color: #000; pointer-events: none; }
+    .ts-air-extra-badge { position: absolute; top: 14px; left: 12px; padding: 6px 13px; border: 1px solid transparent; border-radius: 16px; background: rgb(255 255 255 / 0.925); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01), 0 2px 4px rgb(0 0 0 / 0.08); font-size: 14px; line-height: 18px; color: #000; pointer-events: none; }
     .ts-air-extra-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 9px; }
     .ts-air-extra-title-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
     .ts-air-extra-title-row a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
-    .ts-air-extra-title-row a:hover { text-decoration: underline; }
+    @media (hover: hover) and (pointer: fine) { .ts-air-extra-title-row a:hover { text-decoration: underline; } }
     .ts-air-extra-title-row a:focus-visible { outline: 2px solid #222; outline-offset: 2px; }
     .ts-air-extra-rating { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; white-space: nowrap; }
     .ts-air-extra-rating svg { width: 12px; height: 12px; fill: currentcolor; }

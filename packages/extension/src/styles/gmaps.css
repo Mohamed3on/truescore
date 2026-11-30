@@ -21,6 +21,7 @@
   animation: rc-enter 0.4s cubic-bezier(0.16, 1, 0.3, 1);
   max-height: calc(100vh - 32px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-bottom: 24px;
 }
 
@@ -70,7 +71,7 @@
   cursor: pointer;
   transition: color 0.2s, border-color 0.2s;
 }
-.rc-collapse:hover { color: rgba(255, 255, 255, 0.8); border-color: rgba(255, 255, 255, 0.2); }
+@media (hover: hover) and (pointer: fine) { .rc-collapse:hover { color: rgba(255, 255, 255, 0.8); border-color: rgba(255, 255, 255, 0.2); } }
 
 /* Collapsed state */
 #reviews-container.collapsed > *:not(.rc-header) { display: none !important; }
@@ -132,7 +133,7 @@
   text-decoration: none;
   transition: background 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.rc-removed[href]:hover { background: rgba(248, 113, 113, 0.11); }
+@media (hover: hover) and (pointer: fine) { .rc-removed[href]:hover { background: rgba(248, 113, 113, 0.11); } }
 .rc-removed-flag {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 8px;
@@ -330,7 +331,7 @@
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
-.rc-seg-btn:hover { color: rgba(255, 255, 255, 0.88); }
+@media (hover: hover) and (pointer: fine) { .rc-seg-btn:hover { color: rgba(255, 255, 255, 0.88); } }
 .rc-seg-btn[aria-pressed="true"] { background: rgba(109, 211, 206, 0.14); color: rgba(255, 255, 255, 0.88); }
 .rc-seg-btn:focus-visible { outline: 2px solid #6DD3CE; outline-offset: 1px; }
 .rc-ask-row input {
@@ -357,10 +358,12 @@
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s;
 }
-.rc-summarize-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.7);
-  border-color: rgba(255, 255, 255, 0.14);
+@media (hover: hover) and (pointer: fine) {
+  .rc-summarize-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.7);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
 }
 .rc-summarize-btn:disabled {
   cursor: default;
@@ -384,11 +387,13 @@
   cursor: pointer;
   transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.rc-resummarize-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.85);
-  border-color: rgba(255, 255, 255, 0.14);
-  transform: rotate(-90deg);
+@media (hover: hover) and (pointer: fine) {
+  .rc-resummarize-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(255, 255, 255, 0.14);
+    transform: rotate(-90deg);
+  }
 }
 .rc-resummarize-btn:disabled {
   cursor: default;
@@ -428,6 +433,9 @@
   color: rgba(255, 255, 255, 0.6);
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 .rc-summary-panel.loading {
   animation: rc-pulse 1.8s ease-in-out infinite;
@@ -577,7 +585,7 @@
   cursor: pointer;
   transition: border-color 0.2s;
 }
-.rc-ask-search:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.2); }
+@media (hover: hover) and (pointer: fine) { .rc-ask-search:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.2); } }
 .rc-ask-search:disabled { cursor: default; }
 .rc-ask-search-label {
   font-family: 'IBM Plex Mono', monospace;
@@ -634,7 +642,7 @@
   border-bottom: 1px solid rgba(255, 255, 255, 0.3);
   cursor: pointer;
 }
-.rc-ask-again:hover { color: rgba(255, 255, 255, 0.88); }
+@media (hover: hover) and (pointer: fine) { .rc-ask-again:hover { color: rgba(255, 255, 255, 0.88); } }
 
 /* Recent questions under the main ask box: one-click replays; × forgets one. */
 .rc-qa-history { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
@@ -662,10 +670,10 @@
   cursor: pointer;
   transition: border-color 0.2s;
 }
-.rc-qa-chip:hover { border-color: rgba(255, 255, 255, 0.2); }
+@media (hover: hover) and (pointer: fine) { .rc-qa-chip:hover { border-color: rgba(255, 255, 255, 0.2); } }
 .rc-qa-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-qa-remove { color: rgba(255, 255, 255, 0.3); font-size: 12px; line-height: 1; }
-.rc-qa-remove:hover { color: rgba(255, 255, 255, 0.88); }
+@media (hover: hover) and (pointer: fine) { .rc-qa-remove:hover { color: rgba(255, 255, 255, 0.88); } }
 
 .rc-answer.rc-reading:empty::before {
   content: 'Reading reviews…';
@@ -725,9 +733,11 @@
   cursor: pointer;
   transition: color 0.2s, border-color 0.2s;
 }
-.rc-highlights-btn:hover:not(:disabled) {
-  color: rgba(255, 255, 255, 0.85);
-  border-color: rgba(255, 255, 255, 0.2);
+@media (hover: hover) and (pointer: fine) {
+  .rc-highlights-btn:hover:not(:disabled) {
+    color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
 }
 .rc-highlights-btn:disabled { opacity: 0.5; cursor: wait; }
 .rc-highlights-list {
@@ -749,9 +759,11 @@
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s;
 }
-.rc-chip:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.18);
+@media (hover: hover) and (pointer: fine) {
+  .rc-chip:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
 }
 .rc-chip-label { color: rgba(255, 255, 255, 0.85); }
 .rc-chip-pct {
@@ -813,8 +825,10 @@
 .rc-alternative-chip {
   border-color: rgba(138, 180, 248, 0.3);
 }
-.rc-alternative-chip:hover {
-  border-color: rgba(138, 180, 248, 0.5);
+@media (hover: hover) and (pointer: fine) {
+  .rc-alternative-chip:hover {
+    border-color: rgba(138, 180, 248, 0.5);
+  }
 }
 
 .rc-chip-panel {
@@ -857,9 +871,11 @@
   font-family: inherit;
   line-height: 1;
 }
-.rc-chip-panel-close:hover {
-  color: rgba(255, 255, 255, 0.9);
-  border-color: rgba(255, 255, 255, 0.2);
+@media (hover: hover) and (pointer: fine) {
+  .rc-chip-panel-close:hover {
+    color: rgba(255, 255, 255, 0.9);
+    border-color: rgba(255, 255, 255, 0.2);
+  }
 }
 .rc-chip-body {
   display: flex;
@@ -867,6 +883,9 @@
   gap: 8px;
   max-height: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 .rc-chip-body.loading { color: rgba(255, 255, 255, 0.5); font-style: italic; }
 .rc-review {
@@ -961,6 +980,9 @@
   margin-top: 10px;
   max-height: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 /* Scrollbar */
@@ -996,8 +1018,10 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.ts-review-sort:hover {
-  background: color-mix(in srgb, currentColor 6%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .ts-review-sort:hover {
+    background: color-mix(in srgb, currentColor 6%, transparent);
+  }
 }
 .ts-review-sort[aria-pressed='true'] {
   border-color: rgba(109, 211, 206, 0.5);

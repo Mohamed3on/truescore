@@ -28,4 +28,4 @@
   opacity: 0.8;
   cursor: pointer;
 }
-.ts-tally-pill:hover { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .ts-tally-pill:hover { opacity: 1; } }

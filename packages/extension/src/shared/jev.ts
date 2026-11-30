@@ -120,7 +120,7 @@ const STYLES = `
 /* The ▲/▼ filters sit in the small text beside a score, in the island's own
    praise and complaint inks (a skin can set --ts-praise / --ts-complain). */
 .ts-op-filters { display: inline-flex; align-items: baseline; gap: 2px; min-width: 11ch; }
-.ts-op-filter { font: inherit; font-weight: 600; color: var(--ts-praise, #15803D); padding: 0 3px; margin: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; transition: transform 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out; }
+.ts-op-filter { font: inherit; font-weight: 600; color: var(--ts-praise, #15803D); padding: 0 3px; margin: 0; background: transparent; border: 1px solid transparent; border-radius: 4px; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out; }
 .ts-op-filter.neg { color: var(--ts-complain, #C2410C); }
 .ts-op-filter:active { transform: scale(0.97); }
 .ts-op-filter:disabled { opacity: .4; cursor: default; }

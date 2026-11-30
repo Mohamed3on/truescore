@@ -13,7 +13,7 @@ const REPLACED = 'data-ts-replaced';
 const style = document.createElement('style');
 
 style.textContent = `
-.${ROW} { display: flex !important; gap: 16px; margin: 0; padding: 0 0 12px; list-style: none; overflow-x: auto; scrollbar-width: thin; scrollbar-color: rgba(30, 45, 92, 0.45) transparent; }
+.${ROW} { display: flex !important; gap: 16px; margin: 0; padding: 0 0 12px; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: rgba(30, 45, 92, 0.45) transparent; }
 .${ROW} > li { flex: 0 0 clamp(220px, 22%, 320px) !important; width: auto !important; margin: 0 !important; }
 `;
 

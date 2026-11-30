@@ -506,7 +506,7 @@ const buildCard = (
     // A shade range runs to dozens: past about seven rows the list scrolls.
     const rows = card.querySelector<HTMLElement>('.ts-var-panel');
 
-    if (rows) rows.style.cssText += ';max-height:440px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#0F766E transparent';
+    if (rows) rows.style.cssText += ';max-height:440px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#0F766E transparent';
     wrapper.append(card);
   });
 

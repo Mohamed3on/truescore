@@ -197,6 +197,8 @@ const DRAWER_CSS = `:host { all: initial !important; }
   width: min(380px, 100vw);
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ts-line) transparent;
   background: var(--ts-ground);
   color: var(--ts-ink);
   border-left: 1px solid var(--ts-line);
@@ -263,7 +265,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-tally-seg { padding: 2px 8px; font-size: 11px; color: var(--ts-ink-2); }
 .ts-tally-seg[aria-pressed='true'] { background: var(--ts-hover); color: var(--ts-accent); font-weight: 700; }
 .ts-tally-close { padding: 0 2px 2px 6px; font-size: 18px; line-height: 1; color: var(--ts-ink-3); }
-.ts-tally-close:hover { color: var(--ts-ink); }
+@media (hover: hover) and (pointer: fine) { .ts-tally-close:hover { color: var(--ts-ink); } }
 .ts-tally-keys { color: var(--ts-ink-3); font-size: 10px; }
 .ts-tally-status { grid-column: 1 / -1; color: var(--ts-ink-3); font-variant-numeric: tabular-nums; }
 .ts-tally-level:not([hidden]) ~ .ts-tally-status { grid-column: 1; }
@@ -280,9 +282,11 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-tally-opt { padding: 8px 16px; flex-wrap: wrap; }
 .ts-tally-why { flex-basis: 100%; color: var(--ts-ink-2); font-size: 11.5px; line-height: 1.4; }
 .ts-tally-opt:disabled { cursor: default; }
-.ts-tally-opt:hover:not(:disabled),
-.ts-tally-title:hover,
-.ts-tally-receipt:hover { background: var(--ts-hover); }
+@media (hover: hover) and (pointer: fine) {
+  .ts-tally-opt:hover:not(:disabled),
+  .ts-tally-title:hover,
+  .ts-tally-receipt:hover { background: var(--ts-hover); }
+}
 .ts-tally-seg:focus-visible,
 .ts-tally-close:focus-visible,
 .ts-tally-opt:focus-visible,
@@ -308,7 +312,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-tally-title .ts-tally-name { font-weight: 400; }
 .ts-tally-title[aria-pressed='true'] { background: var(--ts-hover); }
 .ts-tally-title[aria-pressed='true'] .ts-tally-name { color: var(--ts-accent); }
-.ts-tally-receipts { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; }
+.ts-tally-receipts { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ts-line) transparent; }
 .ts-tally-receipt { align-items: flex-start; padding: 6px 8px; border-radius: 4px; }
 .ts-pts { min-width: 2.2em; text-align: right; color: var(--ts-ink-3); font-variant-numeric: tabular-nums; }
 .ts-quote { flex: 1; min-width: 0; color: var(--ts-ink-2); overflow-wrap: anywhere; }
@@ -347,7 +351,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
 }
-.ts-cite:hover { background: var(--ts-accent); color: var(--ts-ground); }
+@media (hover: hover) and (pointer: fine) { .ts-cite:hover { background: var(--ts-accent); color: var(--ts-ground); } }
 .ts-ask {
   position: sticky;
   bottom: 0;
@@ -373,7 +377,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-ask-input::placeholder { color: var(--ts-ink-3); }
 .ts-ask-input:focus { outline: 2px solid var(--ts-accent); outline-offset: -1px; }
 .ts-ask-send { padding: 6px 10px; border-radius: 6px; font-weight: 700; color: var(--ts-accent); }
-.ts-ask-send:hover:not(:disabled) { background: var(--ts-hover); }
+@media (hover: hover) and (pointer: fine) { .ts-ask-send:hover:not(:disabled) { background: var(--ts-hover); } }
 .ts-ask-send:disabled { cursor: default; color: var(--ts-ink-3); }
 .ts-sug { flex-basis: 100%; display: grid; gap: 4px; }
 .ts-sug:empty { display: none; }
@@ -388,7 +392,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-ghost:nth-child(4) { width: 62%; }
 .ts-suggest { padding: 6px 9px; border-radius: 6px; font-weight: 700; color: var(--ts-accent); white-space: nowrap; }
 .ts-suggest[hidden] { display: none; }
-.ts-suggest:hover:not(:disabled) { background: var(--ts-hover); }
+@media (hover: hover) and (pointer: fine) { .ts-suggest:hover:not(:disabled) { background: var(--ts-hover); } }
 .ts-suggest:disabled { cursor: default; color: var(--ts-ink-3); font-weight: 400; }
 `;
 

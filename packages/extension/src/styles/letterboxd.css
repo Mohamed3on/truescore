@@ -32,7 +32,8 @@
   gap: 4px;
   width: max-content;
   max-width: 260px;
-  padding: 10px 12px;
+  padding: 9px 11px;
+  border: 1px solid transparent;
   border-radius: 4px;
   text-align: left;
   font-size: 12px;
@@ -176,7 +177,7 @@
   margin-top: .75rem;
   user-select: none;
 }
-.lbx-debug-toggle:hover { color: #9ab; }
+@media (hover: hover) and (pointer: fine) { .lbx-debug-toggle:hover { color: #9ab; } }
 .lbx-debug-content {
   color: #567;
   font-size: .75rem;
@@ -194,7 +195,7 @@
 }
 .lbx-list-rating::before { content: '·'; margin: 0 .4em; }
 .lbx-winner .lbx-list-rating { font-size: .85em; }
-.lbx-winner-source:hover { color: #9ab; }
+@media (hover: hover) and (pointer: fine) { .lbx-winner-source:hover { color: #9ab; } }
 .lbx-progress { color: #678; font-size: .9rem; }
 .lbx-progress-dots { display: flex; gap: .25rem; margin-bottom: .35rem; }
 .lbx-dot { width: 6px; height: 6px; border-radius: 50%; }
@@ -234,7 +235,7 @@
   user-select: none;
   transition: color .15s ease;
 }
-.lbx-summary-relink:hover { color: #9ab; }
+@media (hover: hover) and (pointer: fine) { .lbx-summary-relink:hover { color: #9ab; } }
 .lbx-summary-btn {
   background: transparent;
   border: 1px solid #456;
@@ -247,7 +248,7 @@
   cursor: pointer;
   transition: border-color .15s ease, color .15s ease;
 }
-.lbx-summary-btn:hover:not(:disabled) { border-color: #00e054; color: #00e054; }
+@media (hover: hover) and (pointer: fine) { .lbx-summary-btn:hover:not(:disabled) { border-color: #00e054; color: #00e054; } }
 .lbx-summary-btn:disabled { opacity: .55; cursor: default; }
 .lbx-summary-ask { display: flex; gap: .5rem; margin-bottom: .7rem; }
 .lbx-summary-input {
@@ -282,7 +283,7 @@
   cursor: pointer;
   transition: border-color .15s ease, color .15s ease;
 }
-.lbx-summary-qa-chip:hover { border-color: #00e054; color: #00e054; }
+@media (hover: hover) and (pointer: fine) { .lbx-summary-qa-chip:hover { border-color: #00e054; color: #00e054; } }
 /* An Ask pulses until its first words land (see shared/review-ask.ts). */
 .ars-ask-reading:empty::before { content: 'Reading reviews…'; color: #678; animation: lbx-ask-pulse 1.5s ease-in-out infinite; }
 @keyframes lbx-ask-pulse { 50% { opacity: .4; } }
@@ -305,7 +306,7 @@
 .lbx-summary-text strong { color: #cde; font-weight: 600; }
 .lbx-summary-text em { color: #bcd; font-style: italic; }
 .lbx-summary-text a { color: #40bcf4; text-decoration: none; }
-.lbx-summary-text a:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) { .lbx-summary-text a:hover { text-decoration: underline; } }
 .lbx-summary-error { color: #e54; font-size: .85rem; }
 .lbx-summary-progress { color: #678; font-size: .9rem; }
 
@@ -349,7 +350,7 @@
   cursor: pointer;
   transition: border-color .15s ease, color .15s ease;
 }
-.ars-summarize-btn:hover:not(:disabled) { border-color: #00e054; color: #00e054; }
+@media (hover: hover) and (pointer: fine) { .ars-summarize-btn:hover:not(:disabled) { border-color: #00e054; color: #00e054; } }
 .ars-summarize-btn:disabled { opacity: .55; cursor: default; }
 .ars-summary-panel { color: #9ab; font-size: .9rem; line-height: 1.5; }
 .ars-summary-panel p { margin: 0 0 .5rem; }
@@ -361,7 +362,10 @@
   gap: .5rem;
   max-height: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #456 transparent;
 }
 .ars-search-review {
   padding: .5rem .7rem;
@@ -398,7 +402,7 @@
 }
 .lbx-similar-item:hover .lbx-ignore,
 .lbx-ignore:focus-visible { opacity: 1; }
-.lbx-ignore:hover { color: #e54; }
+@media (hover: hover) and (pointer: fine) { .lbx-ignore:hover { color: #e54; } }
 .lbx-fold-toggle {
   margin-top: .75rem;
   color: #567;
@@ -407,12 +411,12 @@
   user-select: none;
   transition: color .15s ease;
 }
-.lbx-fold-toggle:hover { color: #9ab; }
+@media (hover: hover) and (pointer: fine) { .lbx-fold-toggle:hover { color: #9ab; } }
 .lbx-below-list,
 .lbx-ignored-list { margin-top: .5rem; }
 .lbx-ignored-list .lbx-similar-item { opacity: .45; }
 .lbx-ignored-list .lbx-similar-link { text-decoration: line-through; }
 .lbx-ignored-list .lbx-ignore { opacity: .55; }
-.lbx-ignored-list .lbx-ignore:hover { opacity: 1; color: #00e054; }
+@media (hover: hover) and (pointer: fine) { .lbx-ignored-list .lbx-ignore:hover { opacity: 1; color: #00e054; } }
 /* Review filters (▲ praise / ▼ complain) and stance marks in Letterboxd's own green, orange and slate. */
 :root { --ts-praise: #00e054; --ts-complain: #ff8000; --ts-mixed: #9ab; }

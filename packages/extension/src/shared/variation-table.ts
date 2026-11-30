@@ -93,17 +93,18 @@ const ensureStyles = () => {
 .ts-var-head:empty{display:none}
 .ts-var-note{display:block;font-size:11px;line-height:1.4;color:#78716C}
 .ts-var-note b{font-weight:600;color:#44403C}
-.ts-var-tabs{display:flex;gap:2px;border-bottom:1px solid #E7E5E4;overflow-x:auto;scrollbar-width:none}
+.ts-var-tabs{display:flex;gap:2px;border-bottom:1px solid #E7E5E4;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
 .ts-var-note+.ts-var-tabs{margin-top:10px}
 .ts-var-tabs::-webkit-scrollbar{display:none}
 .ts-var-tab{appearance:none;background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;padding:6px 10px;font-family:inherit;font-size:12px;font-weight:600;color:#A8A29E;white-space:nowrap;cursor:pointer;transition:color .15s,border-color .15s}
-.ts-var-tab:hover{color:#57534E}
+@media (hover: hover) and (pointer: fine) { .ts-var-tab:hover{color:#57534E} }
 .ts-var-tab.is-active{color:#0F766E;border-bottom-color:#0F766E}
 .ts-var-panel{display:flex;flex-direction:column;padding:6px 12px 10px}
 .ts-var-row{display:grid;grid-template-columns:1fr 60px auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #F5F5F4}
 .ts-var-row:last-child{border-bottom:none}
 .ts-var-row[role=button]{cursor:pointer;margin:0 -12px;padding:6px 12px}
-.ts-var-row[role=button]:hover,.ts-var-row.is-picked{background:#F0FDFA}
+.ts-var-row.is-picked{background:#F0FDFA}
+@media (hover: hover) and (pointer: fine) { .ts-var-row[role=button]:hover{background:#F0FDFA} }
 .ts-var-summary{display:flex;flex-direction:column;gap:10px;padding:4px 0 10px}
 .ts-var.is-animated .ts-var-row{animation:ts-var-row-in .35s cubic-bezier(.16,1,.3,1) both}
 .ts-var-name{display:flex;flex-direction:column;gap:1px;min-width:0}

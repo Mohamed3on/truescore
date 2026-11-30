@@ -207,8 +207,10 @@
   gap: 6px;
   max-height: 68px;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 1px;
   scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .ts-bp-topic {
@@ -225,9 +227,11 @@
   cursor: pointer;
 }
 
-.ts-bp-topic:hover {
-  color: var(--ts-ink-1);
-  border-color: rgba(255, 255, 255, 0.14);
+@media (hover: hover) and (pointer: fine) {
+  .ts-bp-topic:hover {
+    color: var(--ts-ink-1);
+    border-color: rgba(255, 255, 255, 0.14);
+  }
 }
 
 .ts-bp-topic.is-selected {
@@ -464,8 +468,10 @@
   color: var(--ts-ink-4);
 }
 
-.ts-bp .ars-question-clear:hover {
-  color: var(--ts-ink-1);
+@media (hover: hover) and (pointer: fine) {
+  .ts-bp .ars-question-clear:hover {
+    color: var(--ts-ink-1);
+  }
 }
 
 .ts-bp .ars-question-clear:focus-visible {
@@ -489,12 +495,14 @@
   padding: 10px 14px;
 }
 
-.ts-bp .ars-summarize-btn:hover,
-.ts-bp .ars-resummarize-btn:hover {
-  color: #FFF3DB;
-  background: rgba(232, 184, 109, 0.16);
-  border-color: rgba(232, 184, 109, 0.4);
-  box-shadow: none;
+@media (hover: hover) and (pointer: fine) {
+  .ts-bp .ars-summarize-btn:hover,
+  .ts-bp .ars-resummarize-btn:hover {
+    color: #FFF3DB;
+    background: rgba(232, 184, 109, 0.16);
+    border-color: rgba(232, 184, 109, 0.4);
+    box-shadow: none;
+  }
 }
 
 .ts-bp .ars-copy-btn {
@@ -643,10 +651,12 @@
   transition: color 220ms var(--ts-ease), background 220ms var(--ts-ease), border-color 220ms var(--ts-ease);
 }
 
-.ts-bp .ars-alternate:hover {
-  color: var(--ts-ink-1);
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.18);
+@media (hover: hover) and (pointer: fine) {
+  .ts-bp .ars-alternate:hover {
+    color: var(--ts-ink-1);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.18);
+  }
 }
 
 .ts-bp .ars-alternates + .ars-alternates {
@@ -676,9 +686,11 @@
   transition: color 150ms var(--ts-ease), background 150ms var(--ts-ease);
 }
 
-.ts-bp .ars-qa-chip:hover .ars-qa-chip-remove:hover {
-  color: #FCA5A5;
-  background: rgba(248, 113, 113, 0.14);
+@media (hover: hover) and (pointer: fine) {
+  .ts-bp .ars-qa-chip:hover .ars-qa-chip-remove:hover {
+    color: #FCA5A5;
+    background: rgba(248, 113, 113, 0.14);
+  }
 }
 
 /* A lone section (one of the two hid itself) takes the full width. */
