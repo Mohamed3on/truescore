@@ -1027,3 +1027,11 @@
   border-color: rgba(109, 211, 206, 0.5);
   background: rgba(109, 211, 206, 0.1);
 }
+
+/* Sponsored search results, hidden always, with the divider after each. An ad
+   carries Google's "Why this ad?" button (its link names aboutthisad in every
+   language); organic results don't. CSS only, like the sort: Maps' nodes stay. */
+[role='feed'] > :has([data-url*='aboutthisad']),
+[role='feed'] > :has([data-url*='aboutthisad']) + :not(:has([role='article'])) {
+  display: none !important;
+}
