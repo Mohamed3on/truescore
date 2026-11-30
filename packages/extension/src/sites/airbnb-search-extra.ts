@@ -258,6 +258,8 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   const amount = priceLine?.discountedPrice || priceLine?.price;
   const price = el('div', 'ts-air-extra-price', amount ? [amount, priceLine?.qualifier].filter(Boolean).join(' ') : priceLine?.accessibilityLabel || '');
 
+  price.setAttribute('data-testid', 'price-availability-row');
+
   if (amount && priceLine?.originalPrice) price.prepend(el('s', '', priceLine.originalPrice));
   info.append(price);
   const pills = listing.paymentMessages?.flatMap((message) => message.text || []) || [];

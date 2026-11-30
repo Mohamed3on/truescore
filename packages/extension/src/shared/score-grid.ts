@@ -173,20 +173,28 @@ export const rankChildren = (container: Element, rankableChild: (child: Element)
 // it — the picks that trade some volume for a better hit rate. Ratios are
 // compared as displayed (`data-nps-ratio`, whole percent), so a one-point edge
 // counts, even where it can be rounding alone (Amazon rounds 5★ and 1★ apart).
+// With `prices` (one per badge, null when unknown), a badge that ties the best
+// ratio above it is tinted too when it costs less than every tie above it.
 // Returns the tinted badges.
 const BEST_RATIO_MARGIN = 1;
 const BEST_RATIO_TINT = 'rgba(74, 222, 128, 0.2)';
 
-export const markBestRatios = (badges: (Element | null)[]): HTMLElement[] => {
+export const markBestRatios = (badges: (Element | null)[], prices: (number | null)[] = []): HTMLElement[] => {
   const picks: HTMLElement[] = [];
   let best = -Infinity;
+  // The lowest known price among the badges at the best ratio so far.
+  let cheapest = Infinity;
 
-  for (const badge of badges) {
+  for (const [i, badge] of badges.entries()) {
     if (!(badge instanceof HTMLElement)) continue;
     const ratio = Number(badge.dataset.npsRatio);
-    const on = ratio >= best + BEST_RATIO_MARGIN;
+    const price = prices[i] ?? Infinity;
+    const on = ratio >= best + BEST_RATIO_MARGIN || (ratio === best && price < cheapest && cheapest < Infinity);
 
-    if (ratio > best) best = ratio;
+    if (ratio > best) {
+      best = ratio;
+      cheapest = price;
+    } else if (ratio === best) cheapest = Math.min(cheapest, price);
 
     if (on) picks.push(badge);
     badge.style.background = on ? BEST_RATIO_TINT : '';
@@ -297,6 +305,8 @@ export interface ScoreGridOpts {
   // wrapper recreation, which would feed a node-moving strategy into a
   // re-render↔re-sort loop).
   applyOrder?: (container: Element, scored: Element[], rest: Element[], sunk: Element[]) => void;
+  // A ranked child's price, so a cheaper tie at the best ratio is a pick too.
+  priceOf?: (child: Element) => number | null;
   // The grid's layout ignores `applyOrder` (tiles the host places absolutely), so
   // ] / [ step through the picks by score rather than by where they sit.
   unrankedLayout?: boolean;
@@ -317,6 +327,7 @@ export const setupScoreGrid = ({
   discover,
   rankableChild,
   applyOrder = orderByCssBand,
+  priceOf,
   unrankedLayout = false,
 }: ScoreGridOpts): (() => void) => {
   const discoverContainers = discover ?? structuralContainers(cardSelector);
@@ -334,7 +345,7 @@ export const setupScoreGrid = ({
 
       if (scored.length + sunk.length < 2) continue; // nothing to rank against
       applyOrder(container, scored, rest, sunk);
-      picks.push(...markBestRatios(scored.map(bearer)).map((badge) => badge.closest(cardSelector)));
+      picks.push(...markBestRatios(scored.map(bearer), priceOf && scored.map(priceOf)).map((badge) => badge.closest(cardSelector)));
     }
   };
 

@@ -48,6 +48,17 @@ const priorityOf = (card: Element): number => {
   return Number(rating.replace(',', '.')) * Math.log1p(Number(count.replace(/\D/g, '')));
 };
 
+// A card's current price: the lowest currency amount in its price row, which
+// also shows the original price of a discount. Null without a currency symbol.
+const priceOf = (card: Element): number | null => {
+  const row = card.querySelector('[data-testid="price-availability-row"]')?.textContent || '';
+
+  const amounts = [...row.matchAll(/\p{Sc}\s?(\d[\d.,]*)|(\d[\d.,]*)\s?\p{Sc}/gu)]
+    .map((match) => Number((match[1] ?? match[2]).replace(/[.,](?=\d{3}(?!\d))/g, '').replace(',', '.')));
+
+  return amounts.length ? Math.min(...amounts) : null;
+};
+
 const listingId = (card: Element): string | null => {
   const href = card.querySelector<HTMLAnchorElement>('a[href*="/rooms/"]')?.getAttribute('href');
 
@@ -169,6 +180,7 @@ setupScoreGrid({
   // A search grid can contain a "similar dates" carousel as one child. Rank
   // its cards in their own row, but never treat the entire carousel as a card.
   rankableChild: (child) => child.querySelectorAll(CARD).length <= 1,
+  priceOf,
 });
 
 extendSearchPage();
