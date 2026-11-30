@@ -209,7 +209,8 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   const id = listingId(listing);
   const photo = listing.contextualPictures?.[0];
 
-  if (!id || !photo?.picture) return null;
+  // A listing with no reviews ("New") can't score, so it isn't worth a card.
+  if (!id || !photo?.picture || !/\(\d/.test(listing.avgRatingLocalized || '')) return null;
   const href = listingUrl(id, photo.id);
   const wrapper = el('div', 'ts-air-extra');
   wrapper.dataset.tsAirId = id;
@@ -239,11 +240,9 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   title.setAttribute('data-testid', 'listing-card-title');
   titleRow.append(title);
 
-  if (listing.avgRatingLocalized) {
-    const rating = el('span', 'ts-air-extra-rating', listing.avgRatingLocalized);
-    rating.prepend(star());
-    titleRow.append(rating);
-  }
+  const rating = el('span', 'ts-air-extra-rating', listing.avgRatingLocalized);
+  rating.prepend(star());
+  titleRow.append(rating);
 
   const info = el('div', 'ts-air-extra-info');
   info.append(titleRow, el('div', 'ts-air-extra-subtitle', listing.subtitle || ''));
