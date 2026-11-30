@@ -1,6 +1,6 @@
 // Booking.com hotel page - recent reviews scoreboard + summary
 import { cacheGet, cacheSet } from '../shared/cache';
-import { betterAlternativeRule, buildSummarizeWidget, ONE_SIDE_RULE } from '../shared/review-summary';
+import { betterAlternativeRule, buildSummarizeWidget, DIVIDED_RULE } from '../shared/review-summary';
 import { quoteCards } from '../shared/review-search';
 import { mountSelect } from '../shared/select';
 import { addCommas, el, npsColor } from '../shared/utils';
@@ -96,7 +96,7 @@ const SUMMARY_PROMPT = `Analyze these hotel reviews. Focus on the stay itself: r
 
 ONLY include points mentioned by 2+ reviewers. Rank by frequency (most mentioned first). Each bullet should be one concrete point, e.g. "Rooms are clean but noticeably compact".
 
-${ONE_SIDE_RULE}
+${DIVIDED_RULE}
 
 ${betterAlternativeRule('nearby hotel, apartment, or chain')}
 
@@ -845,7 +845,7 @@ waitForHotelData(async (hotelData) => {
             rowSummary.appendChild(wrapper);
             buildSummarizeWidget({
               wrapper,
-              cacheKey: `bk-summary-${hotelData.hotelId}-${cacheSuffix(currentFilterState)}-${currentFilterState.reviewLimit}-${label}-${row.label}`.toLowerCase(),
+              cacheKey: `bk-summary-v2-${hotelData.hotelId}-${cacheSuffix(currentFilterState)}-${currentFilterState.reviewLimit}-${label}-${row.label}`.toLowerCase(),
               summaryPrompt: SUMMARY_PROMPT,
               context: context(row.label),
               fetchReviews: async () => texts,
@@ -874,7 +874,7 @@ waitForHotelData(async (hotelData) => {
 
         buildSummarizeWidget({
           wrapper: summaryWrapper,
-          cacheKey: `bk-summary-${hotelData.hotelId}-${cacheSuffix(currentFilterState)}-${currentFilterState.reviewLimit}`,
+          cacheKey: `bk-summary-v2-${hotelData.hotelId}-${cacheSuffix(currentFilterState)}-${currentFilterState.reviewLimit}`,
           summaryPrompt: SUMMARY_PROMPT,
           questionPlaceholder: 'Ask about this hotel\u2026',
           questionPrompt: 'Answer this question using ONLY evidence from the hotel reviews below. Quote or paraphrase the most concrete details about the stay. If reviewers disagree, surface the tension. Be direct and practical.',
@@ -882,14 +882,14 @@ waitForHotelData(async (hotelData) => {
           renderQuote: quoteCards(() => allReviews, formatReviewText, reviewFields(hotelData.hotelId)),
           cacheMeta: { filterState: currentFilterState },
           alternates: {
-            prefix: `bk-summary-${hotelData.hotelId}-`,
+            prefix: `bk-summary-v2-${hotelData.hotelId}-`,
             decode: (entry) => {
               // SAFETY: entries under this prefix carry the cacheMeta set above, so meta
               // holds the summary's ReviewFilterState; older entries have none.
               const fromMeta = entry.meta?.filterState as ReviewFilterState | undefined;
 
               const filterState = fromMeta || parseLegacyCacheSuffix(
-                entry.key.slice(`bk-summary-${hotelData.hotelId}-`.length),
+                entry.key.slice(`bk-summary-v2-${hotelData.hotelId}-`.length),
               );
 
               if (!filterState) return null;

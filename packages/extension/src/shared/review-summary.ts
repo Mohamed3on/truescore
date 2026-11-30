@@ -21,17 +21,13 @@ export const betterAlternativeRule = (rival: string) => `betterAlternative: only
 
 rivals: every specific ${rival} that even one of these reviews says is better than this one in that sense, most-preferred first, at most ${MAX_RIVALS} — including ones betterAlternative leaves out for too few reviewers or for disagreement, since every review naming each is read before it shows. name: its name, spelled out as reviewers who write it in full do, never starred out ("Acme Pro"); aliases: every other way reviewers write it, exactly as written ("Acme", "AcmePro"), as each is searched; why: in one line, what they say it does better ("lasts twice as long") — never who or how many say so, as the count shows beside it. An empty list if no review prefers one.`;
 
-// The rule for praised and complaints bullets the stay prompts share. Each bullet is checked against the reviews and shows how many say it
-// (withReceipts), and a review saying any part of one counts: for a bullet
-// giving both sides ("too sweet for some, others say not sweet at all") that
-// counted the reviews saying the opposite too.
-export const ONE_SIDE_RULE = `Each praised or complaints bullet takes one side only: where reviewers disagree, what 2+ like goes under praised and what 2+ dislike under complaints, each as its own bullet, and a side only one reviewer takes is left out.`;
-
 // Divided topics per summary, each side a point checked against the reviews.
 const MAX_DIVIDED = 5;
 
-// The product prompt's form of ONE_SIDE_RULE: a topic reviewers disagree on
-// leaves both lists for `divided`, where its two sides are counted against
+// Each bullet takes one side: a review saying any part of a bullet counts for
+// it (withReceipts), so one giving both sides ("too sweet for some, others say
+// not sweet at all") counted the reviews saying the opposite too. A topic
+// reviewers disagree on leaves both lists for `divided`, where its two sides are counted against
 // each other ("Taste 78% · ▲124 ▼36", see withReceipts). Each side is counted
 // as a bullet is, by the reviews that say it: a Stance read of the topic's name
 // took a toothpaste's every happy review for praise of its "Tube".
