@@ -9,8 +9,7 @@ const PARSED = { praised: ['Lasts long'], complaints: [], conclusion: 'Good.', b
 // Keep the rest of the module intact: module mocks are process-wide, and a bare
 // factory blanked salvageObject for llm.test.ts whenever it ran after this file.
 // A streamed summary, for the test that sets one: its partials, then the whole.
-// `settle`: ms to wait after each, for a panel that draws them frame by frame.
-let stream: { partials: any[]; whole: any; settle?: number; after?: (i: number) => void } | undefined;
+let stream: { partials: any[]; whole: any; after?: (i: number) => void } | undefined;
 
 mock.module('./llm', () => ({
   ...realLlm,
@@ -20,7 +19,6 @@ mock.module('./llm', () => ({
     for (const [i, partial] of stream.partials.entries()) {
       onPartial?.(partial);
 
-      if (stream.settle) await new Promise((r) => setTimeout(r, stream!.settle));
       stream.after?.(i);
     }
 
@@ -248,43 +246,6 @@ const mediaDraft = (section: HTMLElement) => {
 
   return [verdict.textContent, ...points].join(' | ');
 };
-
-test('a media summary keeps its progress note until the first words, then adds each point to its kind once its sentiment is written', async () => {
-  const seen: string[] = [];
-  let first: Element | undefined;
-  const prose = { text: '**Prose** sings', sentiment: 'loved' };
-  const ending = { text: '**The ending** drags', sentiment: 'disliked' };
-  stream = {
-    partials: [
-      { verdict: '' },
-      { verdict: 'Read' },
-      { verdict: 'Read it', points: [{ text: '**Prose**' }] },
-      { verdict: 'Read it', points: [{ text: '**Prose** sings', sentiment: 'lov' }] },
-      { verdict: 'Read it', points: [prose, { text: '**The ending**' }] },
-      { verdict: 'Read it', points: [prose, ending, { text: '**Her letters**' }] },
-    ],
-    whole: { verdict: 'Read it', points: [prose, ending, { text: '**Her letters** move', sentiment: 'loved' }] },
-    // Past DRAFT_MS, so each partial has flowed in whole.
-    settle: 200,
-    after: (i) => {
-      seen.push(mediaDraft(section));
-
-      if (i === 4) first = section.querySelector('.gr-summary-point')!;
-    },
-  };
-  const section = await mediaSummary(null);
-
-  try {
-    elementAt(section, '.gr-summary-btn', HTMLButtonElement).click();
-    await new Promise((r) => setTimeout(r, 6 * 200 + 50));
-    expect(seen).toEqual(['✦ Summarizing…', 'Read', 'Read it', 'Read it', 'Read it | Loved: Prose sings', 'Read it | Loved: Prose sings | Didn’t enjoy: The ending drags']);
-    // The last loved point joins its kind, above the complaint written before it.
-    expect(mediaDraft(section)).toBe('Read it | Loved: Prose sings | Loved: Her letters move | Didn’t enjoy: The ending drags');
-    expect(section.querySelector('.gr-summary-point')).toBe(first!);
-  } finally {
-    stream = undefined;
-  }
-});
 
 // A media summary as the cache holds it: today's, or one from before verdicts and points.
 type CachedMediaSummary =

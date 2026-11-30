@@ -1,4 +1,4 @@
-import { test, expect, describe, mock } from 'bun:test';
+import { test, expect, describe, mock, jest, beforeEach, afterEach } from 'bun:test';
 import type { Stance } from '@truescore/gmaps-shared';
 
 // Jev's read, stubbed: what the next search's matches say, or null — Jev unread,
@@ -33,16 +33,24 @@ const elementAt = <E extends Element>(root: ParentNode, selector: string, kind: 
 };
 
 // The section renders asynchronously (findMatches is awaited even locally), and
-// input is debounced — drive render() by dispatching and letting the timer run.
+// input is debounced — drive render() by dispatching and running the (fake) clock.
 // The header's read waits for the query to stand (STANCE_SETTLE_MS), so a test
 // of it waits longer.
 const SETTLED = 1200;
+
+// Step a fake clock, letting the awaits between timers resolve at each step.
+const wait = async (ms: number) => {
+  for (let t = 0; t < ms; t += 10) {
+    jest.advanceTimersByTime(10);
+    await new Promise((r) => setImmediate(r));
+  }
+};
 
 const search = async (section: HTMLElement, query: string, ms = 400) => {
   const input = elementAt(section, '.ars-search-input', HTMLInputElement);
   input.value = query;
   input.dispatchEvent(new Event('input'));
-  await new Promise((r) => setTimeout(r, ms));
+  await wait(ms);
 };
 
 // A remote OR-Search over an in-memory term search: each term finds the reviews
@@ -98,6 +106,9 @@ describe('queryTerms', () => {
 });
 
 describe('buildSearchSection', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
   test('a match count is quoted against the whole corpus, not just the hits', () => {
     const section = mount({ reviews: [review(5, 'great battery'), review(1, 'awful strap')] });
     const input = elementAt(section, '.ars-search-input', HTMLInputElement);
@@ -193,7 +204,7 @@ describe('buildSearchSection', () => {
     const section = mount({ reviews: [review(5, 'battery a'), review(1, 'battery b')] });
     await search(section, 'battery');
     expect(section.querySelector('.ars-search-score')?.textContent).toBe('…');
-    await new Promise((r) => setTimeout(r, SETTLED - 400));
+    await wait(SETTLED - 400);
     expect(section.querySelector('.ars-search-score')?.textContent).toBe('0%');
   });
 
