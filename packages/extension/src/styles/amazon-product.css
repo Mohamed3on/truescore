@@ -57,7 +57,7 @@
   text-decoration: none !important;
   cursor: pointer;
 }
-a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
+@media (hover: hover) and (pointer: fine) { a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); } }
 .ars-gauge-label {
   font-size: 13px;
   color: #57534E;
@@ -247,7 +247,7 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   transition: color 150ms ease-out;
 }
 .ars-question-input:placeholder-shown + .ars-question-clear { display: none; }
-.ars-question-clear:hover { color: #1C1917; }
+@media (hover: hover) and (pointer: fine) { .ars-question-clear:hover { color: #1C1917; } }
 .ars-question-clear:focus-visible { outline: 2px solid #0F766E; outline-offset: -2px; }
 
 /* Summarize / Ask button */
@@ -269,15 +269,18 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   border: 1px solid #99F6E4;
   border-radius: 6px;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition-property: background-color, border-color, box-shadow, transform;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
 .ars-summarize-btn:active:not(:disabled) { transform: scale(0.96); }
-.ars-summarize-btn:hover {
-  background: #CCFBF1;
-  border-color: #5EEAD4;
-  box-shadow: 0 1px 3px rgba(15, 118, 110, 0.12);
+@media (hover: hover) and (pointer: fine) {
+  .ars-summarize-btn:hover {
+    background: #CCFBF1;
+    border-color: #5EEAD4;
+    box-shadow: 0 1px 3px rgba(15, 118, 110, 0.12);
+  }
 }
 .ars-summarize-btn:disabled {
   opacity: 0.5;
@@ -301,8 +304,8 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   transition: color 150ms ease-out;
 }
 .ars-copy-btn::before { content: ""; position: absolute; inset: 0 -3px; }
-.ars-copy-btn:hover,
 .ars-copy-btn[data-state="copied"] { color: #0F766E; }
+@media (hover: hover) and (pointer: fine) { .ars-copy-btn:hover { color: #0F766E; } }
 .ars-copy-btn[data-state="failed"] { color: #C2410C; }
 .ars-copy-btn:focus-visible { outline: 1px solid #0F766E; outline-offset: -1px; }
 .ars-copy-btn:disabled {
@@ -335,15 +338,18 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   padding: 2px 8px;
   position: relative;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition-property: color, border-color, transform;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
 .ars-resummarize-btn::before { content: ""; position: absolute; inset: -8px -4px; }
 .ars-resummarize-btn:active:not(:disabled) { transform: scale(0.96); }
-.ars-resummarize-btn:hover {
-  color: #0F766E;
-  border-color: #0F766E;
+@media (hover: hover) and (pointer: fine) {
+  .ars-resummarize-btn:hover {
+    color: #0F766E;
+    border-color: #0F766E;
+  }
 }
 .ars-resummarize-btn:disabled {
   opacity: 0.5;
@@ -541,10 +547,12 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
     background 200ms cubic-bezier(0.25, 1, 0.5, 1),
     border-color 200ms cubic-bezier(0.25, 1, 0.5, 1);
 }
-.ars-alternate:hover {
-  color: #1C1917;
-  background: #F5F5F4;
-  border-color: #D6D3D1;
+@media (hover: hover) and (pointer: fine) {
+  .ars-alternate:hover {
+    color: #1C1917;
+    background: #F5F5F4;
+    border-color: #D6D3D1;
+  }
 }
 .ars-qa-chip-text {
   overflow: hidden;
@@ -565,9 +573,11 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   flex: 0 0 auto;
   transition: color 150ms, background 150ms;
 }
-.ars-qa-chip:hover .ars-qa-chip-remove:hover {
-  color: #C2410C;
-  background: #FEE7DA;
+@media (hover: hover) and (pointer: fine) {
+  .ars-qa-chip:hover .ars-qa-chip-remove:hover {
+    color: #C2410C;
+    background: #FEE7DA;
+  }
 }
 
 /* Search reviews */
@@ -743,7 +753,7 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   cursor: pointer;
   transition: border-color 0.15s;
 }
-.ars-ask-search:hover:not(:disabled) { border-color: #0F766E; }
+@media (hover: hover) and (pointer: fine) { .ars-ask-search:hover:not(:disabled) { border-color: #0F766E; } }
 .ars-ask-search:disabled { cursor: default; }
 .ars-ask-search-label,
 .ars-ask-reading:empty::before {
@@ -807,7 +817,7 @@ a.ars-gauge:hover .ars-gauge-fill { filter: brightness(1.1); }
   transition: opacity 0.15s;
 }
 .ars-topic:last-child .ars-topic-btn { border-bottom: none; }
-.ars-topic-btn:hover { opacity: 0.7; }
+@media (hover: hover) and (pointer: fine) { .ars-topic-btn:hover { opacity: 0.7; } }
 .ars-topic-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ars-topic-label {
   display: flex;

@@ -462,7 +462,7 @@ export const buildSummarizeWidget = ({
   clearBtn.type = 'button';
   clearBtn.title = 'Clear question';
   clearBtn.setAttribute('aria-label', 'Clear question');
-  clearBtn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  clearBtn.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
   clearBtn.addEventListener('click', () => {
     questionInput.value = '';
     questionInput.dispatchEvent(new Event('input'));
@@ -688,7 +688,7 @@ export const buildSummarizeWidget = ({
     copyBtn.dataset.state = state;
     copyBtn.title = label;
     copyBtn.setAttribute('aria-label', label);
-    copyBtn.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${state === 'copied' ? '<path d="M3.5 8.5l3 3 6-7"/>' : COPY_ICON}</svg>`;
+    copyBtn.innerHTML = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${state === 'copied' ? '<path d="M3.5 8.5l3 3 6-7"/>' : COPY_ICON}</svg>`;
   };
 
   showCopy('idle', 'Copy reviews');
