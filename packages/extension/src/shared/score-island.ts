@@ -19,8 +19,29 @@ export interface IslandScore {
 export const createIslandShell = (): HTMLElement => {
   const wrapper = document.createElement('div');
   wrapper.className = 'ars-wrapper';
+  bindIslandKey();
 
   return wrapper;
+};
+
+// `[` brings the island into view. On window in the bubble phase, so a grid's
+// `[` (cycleBestRatios on document, which preventDefaults) wins on pages with both.
+let islandKeyBound = false;
+
+const bindIslandKey = () => {
+  if (islandKeyBound) return;
+  islandKeyBound = true;
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== '[' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target;
+
+    if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    const island = document.querySelector('.ars-wrapper');
+
+    if (!island) return;
+    e.preventDefault();
+    island.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 };
 
 // Within this many points the newest reviews say what all of them do — closer
