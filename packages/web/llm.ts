@@ -62,6 +62,10 @@ const report = (provider: Provider, call: string, u: { inputTokens?: number; out
 
 const NOTES = `On factual disagreements (price, hours), trust the more recent review. Reviews come first; fold in general knowledge where they're silent.`;
 
+// Reviews bought or pushed for make the score itself suspect, so even one
+// reviewer saying so leads the Summary instead of sitting among its downsides.
+const SOLICITED = `the place pushes for reviews or ratings (staff asking for 5 stars or not leaving until you post one, a freebie or discount for a review), which makes its rating less trustworthy`;
+
 // Deliberately shape-only (plus the sentiment enum): an eval'd attempt to move
 // the field instructions into .describe() + min/max bounds regressed both
 // providers — nano leaked reasoning into items and named cities as
@@ -123,6 +127,8 @@ Separately, list alternatives: proper names of OTHER places reviewers say are BE
 
 In both lists each entry appears once — no duplicates or spelling variants of the same term — and an empty list is an empty array with no placeholder entry.
 
+If any reviewer says ${SOLICITED}, the first highlight is a negative one saying so.
+
 ${NOTES}${removal ? `\n\n${removal} If they do, add one negative highlight for it.` : ''}`,
   };
 };
@@ -144,7 +150,7 @@ export async function summarize({ placeName, reviewTexts, removedReviews }: Subj
   const block = reviewBlock(reviewTexts);
   const removal = removalNote(removedReviews);
 
-  const verdictPrompt = `${block}\n\n---\n\nSum up ${subject} in a few sentences: what stands out and whether it's worth it. Keep it about this place: only point to another place when many reviewers repeatedly name the same one as better — never a place they say is worse or that this place beats — and a one-off mention stays out, since alternatives are surfaced separately. Include a downside only if the reviews raise it — don't invent one. **Bold** specifics. Markdown prose, no headings or bullets. Max 75 words. ${PLAIN_PROSE}
+  const verdictPrompt = `${block}\n\n---\n\nSum up ${subject} in a few sentences: what stands out and whether it's worth it. Keep it about this place: only point to another place when many reviewers repeatedly name the same one as better — never a place they say is worse or that this place beats — and a one-off mention stays out, since alternatives are surfaced separately. Include a downside only if the reviews raise it — don't invent one. **Bold** specifics. Markdown prose, no headings or bullets. Max 75 words. If any reviewer says ${SOLICITED}, open with that in bold. ${PLAIN_PROSE}
 
 ${NOTES}${removal ? `\n\n${removal}` : ''}`;
 
