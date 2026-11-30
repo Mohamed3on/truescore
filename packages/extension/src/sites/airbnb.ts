@@ -149,7 +149,7 @@ if (listingId) {
 
       return sample.reviews.map(sampleText);
     },
-    renderQuote: quoteCards(async () => (await loadReviewSample()).reviews, sampleText, (r) => ({ rating: r.rating, body: r.text })),
+    renderQuote: quoteCards(async () => (await loadReviewSample()).reviews, sampleText, (r) => ({ rating: r.rating, body: r.text, meta: r.meta })),
   });
 
   const mountReviews = (): boolean => {

@@ -8,11 +8,16 @@ type Review = {
   comments?: string | null;
   localizedReview?: { comments?: string | null } | null;
   localizedCommentV2?: { comments?: string | null } | null;
+  reviewer?: { firstName?: string | null } | null;
+  localizedDate?: string | null;
+  localizedReviewerLocation?: string | null;
 };
 
 type ReviewPage = { reviews: Review[]; metadata?: { reviewsCount?: number } };
 
-export type AirbnbSampleReview = { rating: number; text: string };
+// `meta`: the guest, the month they reviewed and where they are from (or how long
+// they have been on Airbnb), for the review card a receipt opens.
+export type AirbnbSampleReview = { rating: number; text: string; meta?: string };
 
 export type AirbnbReviewSample = { reviews: AirbnbSampleReview[]; sampled: number; lowRated: number; total: number };
 
@@ -39,7 +44,8 @@ export const selectAirbnbReviewSample = (lowest: Review[], relevant: Review[], t
     if (!text || !review.rating) continue;
 
     if (review.rating < 5) lowRated++;
-    reviews.push({ rating: review.rating, text });
+    const meta = [review.reviewer?.firstName, review.localizedDate, review.localizedReviewerLocation].filter(Boolean).join(' · ');
+    reviews.push({ rating: review.rating, text, ...(meta && { meta }) });
   }
 
   return { reviews, sampled: reviews.length, lowRated, total: Math.max(total, reviews.length) };
