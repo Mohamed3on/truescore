@@ -59,6 +59,50 @@ const priceOf = (card: Element): number | null => {
   return amounts.length ? Math.min(...amounts) : null;
 };
 
+// A dated search prices each stay in total; show its nightly rate beside it, as
+// a pseudo-element so the host's DOM and `priceOf` never see the extra amount.
+const nightCount = (): number => {
+  const params = new URLSearchParams(location.search);
+  const nights = Math.round((Date.parse(params.get('checkout') || '') - Date.parse(params.get('checkin') || '')) / 86_400_000);
+
+  return nights > 1 ? nights : 0;
+};
+
+const showNightlyRates = () => {
+  const nights = nightCount();
+
+  for (const card of document.querySelectorAll(CARD)) {
+    const row = card.querySelector('[data-testid="price-availability-row"]');
+    const total = priceOf(card);
+    const text = row?.textContent || '';
+
+    if (!row || /night/i.test(text)) continue;
+    // The visible price line, beside the price-breakdown button; our own cards' row is the line.
+    const line = row.querySelector('button')?.closest('[aria-hidden="true"]') || row;
+    const symbol = text.match(/\p{Sc}/u)?.[0];
+    const rate = total !== null && nights ? Math.round(total / nights).toLocaleString(document.documentElement.lang || undefined) : '';
+    const label = rate && symbol ? `· ${/\p{Sc}\s?\d/u.test(text) ? symbol + rate : `${rate} ${symbol}`} night` : '';
+
+    if (label) line.setAttribute('data-ts-night', label);
+    else line.removeAttribute('data-ts-night');
+  }
+};
+
+const nightStyle = document.createElement('style');
+
+nightStyle.textContent = '[data-ts-night]::after { content: attr(data-ts-night); align-self: baseline; margin-left: 4px; font-weight: 400; color: #6a6a6a; white-space: nowrap; }';
+
+document.head.append(nightStyle);
+
+showNightlyRates();
+
+let nightTimer: ReturnType<typeof setTimeout>;
+
+new MutationObserver(() => {
+  clearTimeout(nightTimer);
+  nightTimer = setTimeout(showNightlyRates, 200);
+}).observe(document.body, { childList: true, subtree: true, characterData: true });
+
 const listingId = (card: Element): string | null => {
   const href = card.querySelector<HTMLAnchorElement>('a[href*="/rooms/"]')?.getAttribute('href');
 
