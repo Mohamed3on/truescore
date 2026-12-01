@@ -209,10 +209,9 @@ if (listingId) {
       if (!(await getActiveLLM()).key) throw new Error('Set an AI key in the TrueScore popup to summarize reviews.');
       const sample = await loadReviewSample();
 
-      // Newest first, so each point's receipts open on its newest reviews.
-      return sample.reviews.toSorted((a, b) => (b.date || '').localeCompare(a.date || '')).map(sampleText);
+      return sample.reviews.map(sampleText);
     },
-    renderQuote: quoteCards(async () => [...(await loadReviewSample()).reviews, ...((await downloaded?.catch(() => null)) ?? []), ...found], sampleText, (r) => ({ rating: r.rating, body: r.text, meta: r.meta, reply: r.reply })),
+    renderQuote: quoteCards(async () => [...(await loadReviewSample()).reviews, ...((await downloaded?.catch(() => null)) ?? []), ...found], sampleText, (r) => ({ rating: r.rating, body: r.text, meta: r.meta, reply: r.reply }), (r) => r.date),
   });
 
   const mountReviews = (): boolean => {

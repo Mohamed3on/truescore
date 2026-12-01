@@ -314,6 +314,8 @@ export const receiptButton = <Q extends string | { text: string }>(
     const box = item.appendChild(el('div', 'ars-receipt-quotes'));
     const shown = isComputed(quotes) ? quotes() : quotes;
     const cards = await Promise.all(shown.map(async (q) => (await renderQuote(q)) ?? el('p', 'ars-receipt-quote', isText(q) ? q : q.text)));
+    // Newest first where cards carry their date (quoteCards); the rest keep their order.
+    cards.sort((a, b) => (b.dataset.date ?? '').localeCompare(a.dataset.date ?? ''));
     cards.forEach((card) => markPassages(card, point));
     box.append(...cards);
 

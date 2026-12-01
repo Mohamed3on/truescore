@@ -538,13 +538,20 @@ export const buildReviewCard = (r: SearchReviewFields, terms: string[], stance?:
 // A summary point's receipts as review cards: each quote is a text the model
 // read (`toText`), found among `reviews` by that text. They're asked for at the
 // first receipt opened, so a summary shown from the cache fetches nothing till then.
-export const quoteCards = <T,>(reviews: () => T[] | Promise<T[]>, toText: (r: T) => string, fields: (r: T) => SearchReviewFields | Promise<SearchReviewFields>): RenderQuote => {
+// `date` (ISO) lets a receipt show its cards newest first (receiptButton).
+export const quoteCards = <T,>(reviews: () => T[] | Promise<T[]>, toText: (r: T) => string, fields: (r: T) => SearchReviewFields | Promise<SearchReviewFields>, date?: (r: T) => string | undefined): RenderQuote => {
   let byText: Promise<Map<string, T>> | undefined;
 
   return async (text) => {
     byText ??= Promise.resolve().then(reviews).then((rs) => new Map(rs.map((r) => [toText(r), r])));
     const r = await byText.then((m) => m.get(text), () => (byText = undefined));
 
-    return r ? buildReviewCard(await fields(r), []) : null;
+    if (!r) return null;
+    const card = buildReviewCard(await fields(r), []);
+    const when = date?.(r);
+
+    if (when) card.dataset.date = when;
+
+    return card;
   };
 };
