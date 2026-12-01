@@ -870,6 +870,9 @@ waitForHotelData(async (hotelData) => {
           el('span', 'ts-bp-section-count', rows.reduce((acc, row) => acc + row.count, 0)),
         );
         section.appendChild(sectionHead);
+        // As the search grids' best ratios: rows come most reviews first, and one
+        // whose ratio beats every row above it trades volume for a better hit rate.
+        let bestPct = -Infinity;
 
         for (const row of rows) {
           const rowTier = tier(row.pct);
@@ -891,13 +894,12 @@ waitForHotelData(async (hotelData) => {
           const pctEl = el('span', 'ts-bp-pct', `${row.pct}%`);
           pctEl.style.color = rowTier.color;
 
-          if (row.pct > overallPct) {
+          if (row.pct > bestPct) {
             rowEl.classList.add('is-above');
-            pctEl.title = `Above this hotel's ${overallPct}%`;
-          }
-
-          // A point or two under the hotel is noise; this far under is not.
-          if (row.pct <= overallPct - FADE_BELOW) {
+            pctEl.title = 'Best ratio of every row with this many reviews or more';
+            bestPct = row.pct;
+          } else if (row.pct <= overallPct - FADE_BELOW) {
+            // A point or two under the hotel is noise; this far under is not.
             rowEl.classList.add('is-below');
             pctEl.title = `Below this hotel's ${overallPct}%`;
           }
