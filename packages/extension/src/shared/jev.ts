@@ -137,7 +137,11 @@ const STYLES = `
 .ars-receipt:active { transform: scale(0.97); }
 .ars-receipt[aria-expanded="true"] { opacity: 1; border-color: color-mix(in srgb, currentColor 50%, transparent); }
 @media (hover: hover) and (pointer: fine) { .ars-receipt:hover { opacity: 1; } }
-.ars-receipt-quotes { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; flex-basis: 100%; animation: ts-enter 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+/* As many reading-width columns as the panel holds: one in a narrow panel, two or more in a wide one. */
+.ars-receipt-quotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 42ch), 1fr)); align-items: start; gap: 6px; margin: 6px 0 4px; flex-basis: 100%; animation: ts-enter 180ms cubic-bezier(0.23, 1, 0.32, 1); }
+.ars-receipt-quotes > .ars-receipt-more { grid-column: 1 / -1; }
+/* The sentences that make the point, as a highlighter would mark them (markPassages). */
+.ars-receipt-hit { color: inherit; background: color-mix(in srgb, var(--ts-hit, #E8B86D) 30%, transparent); border-radius: 2px; padding: 0 1px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .rc-highlight:has(.ars-receipt) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .rc-highlight:has(.ars-receipt) .rc-h-text { flex: 1; }
 .ars-receipt-quote { margin: 0; padding: 6px 8px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 6px; }
@@ -240,6 +244,48 @@ export const stanceMark = (stance: Stance | undefined, authorReviews?: number): 
 // topic's ▲ and ▼). An item's buttons share one box: opening one closes another's.
 const isText = (q: string | { text: string }): q is string => typeof q === 'string';
 
+const STOPWORDS = new Set('the and are for with not but this that from have has had was were they them their there its into some very more most than then when what which who will would can could about also just only been being over such those these other each many much your you our all any'.split(' '));
+
+// A text's content words, cut to a rough stem ("stairs" and "stair", "floors"
+// and "floor" meet).
+const stemsOf = (s: string) => (s.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) => !STOPWORDS.has(w)).map((w) => w.replace(/s$/, '').slice(0, 5));
+
+// Marks the sentences of a receipt's review that make `point`: the one sharing
+// the most of its words, and any other sharing two or more. The stars, meta and
+// host reply are left alone. Words only: a review in another language than the
+// point stays unmarked.
+const markPassages = (card: HTMLElement, point: string) => {
+  const want = new Set(stemsOf(point));
+
+  if (!want.size) return;
+  const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  const found: { node: Text; index: number; text: string; score: number }[] = [];
+
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    // SAFETY: a SHOW_TEXT walker yields only Text nodes.
+    const text = node as Text;
+
+    if (text.parentElement?.closest('.ars-search-review-head, .ars-search-reply, .rc-review-meta')) continue;
+
+    for (const { segment, index } of sentences.segment(text.data)) {
+      found.push({ node: text, index, text: segment.trimEnd(), score: new Set(stemsOf(segment).filter((w) => want.has(w))).size });
+    }
+  }
+
+  const best = Math.max(0, ...found.map((f) => f.score));
+
+  if (!best) return;
+
+  // Last first, so each earlier sentence's offsets still hold in its node.
+  for (const f of found.filter((x) => x.text && (x.score === best || x.score >= 2)).reverse()) {
+    const range = document.createRange();
+    range.setStart(f.node, f.index);
+    range.setEnd(f.node, f.index + f.text.length);
+    range.surroundContents(el('mark', 'ars-receipt-hit'));
+  }
+};
+
 export const receiptButton = <Q extends string | { text: string }>(
   item: HTMLElement,
   n: number,
@@ -247,6 +293,8 @@ export const receiptButton = <Q extends string | { text: string }>(
   renderQuote: (q: Q) => HTMLElement | null | Promise<HTMLElement | null>,
   title = 'Show the reviews that say this',
   label = `${n} reviews`,
+  // What the reviews say, to mark in them: the item's own text, before its button joins it.
+  point = item.textContent ?? '',
 ): HTMLButtonElement => {
   ensureJevStyles();
   // SAFETY: el('button') creates a <button>.
@@ -265,7 +313,9 @@ export const receiptButton = <Q extends string | { text: string }>(
     // Open at once, so a second press closes it while the cards are found.
     const box = item.appendChild(el('div', 'ars-receipt-quotes'));
     const shown = isComputed(quotes) ? quotes() : quotes;
-    box.append(...await Promise.all(shown.map(async (q) => (await renderQuote(q)) ?? el('p', 'ars-receipt-quote', isText(q) ? q : q.text))));
+    const cards = await Promise.all(shown.map(async (q) => (await renderQuote(q)) ?? el('p', 'ars-receipt-quote', isText(q) ? q : q.text)));
+    cards.forEach((card) => markPassages(card, point));
+    box.append(...cards);
 
     if (n > shown.length) box.appendChild(el('span', 'ars-receipt-more', `+${n - shown.length} more`));
   });

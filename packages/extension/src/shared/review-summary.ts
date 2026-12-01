@@ -216,7 +216,7 @@ const sectionOf = (type: string, title: string) => {
 // A divided topic's row (gmaps-shared drawSplit), each count opening its side's reviews.
 const splitRow = (row: HTMLElement, t: Divided, checkedOf: number | undefined, renderQuote: RenderQuote) =>
   drawSplit(row, { ...t, pos: t.pos?.n, neg: t.neg?.n }, renderMarkdownInline, (side, n, label, say) =>
-    receiptButton(row, n, t[side]!.quotes, renderQuote, `${checkedOf ? `Of the ${RECEIPT_REVIEWS} longest of ${checkedOf} reviews — show` : 'Show'} the ${n} that ${say}`, label));
+    receiptButton(row, n, t[side]!.quotes, renderQuote, `${checkedOf ? `Of the ${RECEIPT_REVIEWS} longest of ${checkedOf} reviews — show` : 'Show'} the ${n} that ${say}`, label, side === 'pos' ? t.liked : t.disliked));
 
 // A bullet list as a summary holds it, streaming or cached: its strings, with
 // whatever else (an entry still being written, no list yet) read as none.

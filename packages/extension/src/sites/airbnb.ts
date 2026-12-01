@@ -49,7 +49,7 @@ const STYLES = `
   .ts-air-card-work { font-size: 14px; line-height: 18px; font-weight: 400; color: #6a6a6a; text-wrap: balance; }
   .ts-air-reviews { box-sizing: border-box; width: 100%; margin: 18px 0 0; }
   .ts-air-reviews-note { color: #78716c; font-size: 12px; line-height: 1.5; }
-  .ts-air-reviews .ars-receipt-quotes { box-sizing: border-box; width: min(100%, 72ch); max-height: 26rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #D6D3D1 transparent; }
+  .ts-air-reviews .ars-receipt-quotes { box-sizing: border-box; width: 100%; max-height: 26rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #D6D3D1 transparent; }
   .ts-air-reviews .ars-receipt-quote { overflow-wrap: anywhere; }
   @media (max-width: 520px) { .ts-air-reviews .ars-question-row { flex-wrap: wrap; } .ts-air-reviews .ars-question-field { flex-basis: 100%; } }
   @media (prefers-reduced-motion: reduce) { .ts-air-card { transform: none !important; } }

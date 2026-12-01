@@ -2940,7 +2940,7 @@ const mountSummary = (panel: HTMLElement) => {
     if ('topic' in h) {
       row.className = row.classList.contains('open') ? 'ars-split open' : 'ars-split';
       drawSplit(row, { ...h, pos: h.pos?.support, neg: h.neg?.support }, renderMarkdownInline, (side, n, label, say) =>
-        receiptButton(row, n, receiptOf(h[side]!), quoteCard, `Show the ${n} that ${say}`, label));
+        receiptButton(row, n, receiptOf(h[side]!), quoteCard, `Show the ${n} that ${say}`, label, side === 'pos' ? h.liked : h.disliked));
 
       return foldSplit(row);
     }
