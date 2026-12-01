@@ -889,6 +889,12 @@ waitForHotelData(async (hotelData) => {
 
           const pctEl = el('span', 'ts-bp-pct', `${row.pct}%`);
           pctEl.style.color = rowTier.color;
+
+          if (row.pct > overallPct) {
+            rowEl.classList.add('is-above');
+            pctEl.title = `Above this hotel's ${overallPct}%`;
+          }
+
           rowEl.appendChild(pctEl);
           rowEl.appendChild(el('span', 'ts-bp-count', row.count));
 
