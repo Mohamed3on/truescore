@@ -108,7 +108,16 @@ const formatGuest = (value: string) =>
 
 const formatRoom = (value: string) => value.replace(/\s+/g, ' ').trim();
 
-type RoomOffer = { price: string; value: number; row: Element };
+type RoomOffer = { price: string; value: number; row: Element; details: string };
+
+const textOf = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim() || '';
+
+// Size, beds and Booking's "We have 2 left", off a room type's first row.
+const roomDetails = (row: Element) => [
+  textOf(row.querySelector('.hprt-roomtype-room-size')),
+  textOf(row.querySelector('.rt-bed-types')),
+  textOf(row.querySelector('.thisRoomAvailabilityNew')).match(/\d+ left/)?.[0],
+].filter(Boolean).join(' · ');
 
 // Booking's rooms table lists the room types bookable for the searched dates,
 // one row per rate, the name only on a type's first row; with no dates there is
@@ -126,13 +135,13 @@ const readRoomOffers = () => {
       first = row;
     }
 
-    const price = row.querySelector('.bui-price-display__value .prco-valign-middle-helper')?.textContent?.replace(/\s+/g, ' ').trim();
+    const price = textOf(row.querySelector('.bui-price-display__value .prco-valign-middle-helper'));
 
     if (!name || !first || !price) continue;
     const value = Number(price.replace(/\D/g, ''));
     const best = offers.get(name);
 
-    if (!best || value < best.value) offers.set(name, { price, value, row: first });
+    if (!best || value < best.value) offers.set(name, { price, value, row: first, details: roomDetails(first) });
   }
 
   return offers.size ? offers : null;
@@ -871,15 +880,19 @@ waitForHotelData(async (hotelData) => {
           labelEl.title = row.label;
           rowEl.appendChild(labelEl);
 
+          const offer = offers?.get(row.label.toLowerCase());
+
           if (offers) {
             rowEl.classList.add('has-offer');
-            rowEl.appendChild(offerEl(offers.get(row.label.toLowerCase())));
+            rowEl.appendChild(offerEl(offer));
           }
 
           const pctEl = el('span', 'ts-bp-pct', `${row.pct}%`);
           pctEl.style.color = rowTier.color;
           rowEl.appendChild(pctEl);
           rowEl.appendChild(el('span', 'ts-bp-count', row.count));
+
+          if (offer?.details) rowEl.appendChild(el('span', 'ts-bp-room-details', offer.details));
           section.appendChild(rowEl);
 
           const texts = toReviewTexts(row.reviews);
