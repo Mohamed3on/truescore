@@ -22,8 +22,11 @@ const itemsOffset = (url: string): number => {
   catch { return 0; }
 };
 
+// Strings cross into the MAIN world intact; objects in a CustomEvent's detail don't.
+const pinOnMap = (spot: string | null): void => { document.dispatchEvent(new CustomEvent('ts-air-pin', { detail: spot })); };
+
 type SearchListing = {
-  demandStayListing?: { id?: string };
+  demandStayListing?: { id?: string; location?: { coordinate?: { latitude: number; longitude: number } } };
   title?: string;
   subtitle?: string;
   avgRatingLocalized?: string;
@@ -162,8 +165,22 @@ const ensureStyles = (): void => {
     .ts-air-extra { display: grid; min-width: 0; align-content: start; }
     .ts-air-extra [data-testid="card-container"] { min-width: 0; font-family: inherit; font-size: 15px; line-height: 19px; font-weight: 500; color: #222; }
     .ts-air-extra-photo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 20px; background: #ebebeb; }
-    .ts-air-extra-photo a, .ts-air-extra-photo [data-testid="listing-image"], .ts-air-extra-photo img { display: block; width: 100%; height: 100%; }
-    .ts-air-extra-photo img { object-fit: cover; }
+    .ts-air-extra-photo > a, .ts-air-extra-photo [data-testid="listing-image"] { display: block; width: 100%; height: 100%; }
+    .ts-air-extra-photo [data-testid="listing-image"] { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .ts-air-extra-photo img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; scroll-snap-align: start; }
+    .ts-air-extra-nav { position: absolute; top: 50%; width: 32px; height: 32px; margin-top: -16px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / 0.9); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 2px 4px rgb(0 0 0 / 0.18); color: #222; cursor: pointer; opacity: 0; transition: opacity 0.2s, transform 0.2s; }
+    .ts-air-extra-nav svg { width: 12px; height: 12px; fill: none; stroke: currentcolor; stroke-width: 4; }
+    .ts-air-extra-nav[data-dir="-1"] { left: 12px; }
+    .ts-air-extra-nav[data-dir="1"] { right: 12px; }
+    .ts-air-extra-photo:hover .ts-air-extra-nav:not([hidden]), .ts-air-extra-nav:focus-visible { opacity: 1; }
+    .ts-air-extra-nav:hover { background: #fff; transform: scale(1.04); }
+    .ts-air-extra-nav:active { transform: scale(0.96); }
+    .ts-air-extra-nav:focus-visible { outline: 2px solid #222; outline-offset: 2px; }
+    .ts-air-extra-nav[hidden] { display: none; }
+    .ts-air-extra-dots { position: absolute; bottom: 12px; left: 50%; display: flex; gap: 5px; align-items: center; transform: translateX(-50%); pointer-events: none; }
+    .ts-air-extra-dots span { width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: 0.6; transition: opacity 0.2s, transform 0.2s; }
+    .ts-air-extra-dots span.on { opacity: 1; }
+    .ts-air-extra-dots span.edge { transform: scale(0.7); }
     .ts-air-extra-photo a:focus-visible { outline: 2px solid #222; outline-offset: -4px; border-radius: 20px; }
     .ts-air-extra-badge { position: absolute; top: 14px; left: 12px; padding: 6px 13px; border: 1px solid transparent; border-radius: 16px; background: rgb(255 255 255 / 0.925); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.01), 0 2px 4px rgb(0 0 0 / 0.08); font-size: 14px; line-height: 18px; color: #000; pointer-events: none; }
     .ts-air-extra-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding-top: 9px; }
@@ -205,6 +222,50 @@ const star = (): SVGSVGElement => {
   return svg;
 };
 
+// Photo arrows and dots over a scroll-snapping strip, as Airbnb's cards have:
+// at most five dots, sliding with the photo and shrunk at an edge with more beyond.
+const carousel = (track: HTMLElement, count: number): HTMLElement[] => {
+  const button = (dir: number): HTMLElement => {
+    const node = el('button', 'ts-air-extra-nav');
+    node.setAttribute('type', 'button');
+    node.dataset.dir = String(dir);
+    node.setAttribute('aria-label', dir < 0 ? 'Previous photo' : 'Next photo');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 32 32');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', dir < 0 ? 'M20 28 8.7 16.7a1 1 0 0 1 0-1.4L20 4' : 'm12 4 11.3 11.3a1 1 0 0 1 0 1.4L12 28');
+    svg.append(path);
+    node.append(svg);
+    node.addEventListener('click', () => track.scrollBy({ left: dir * track.clientWidth, behavior: 'smooth' }));
+
+    return node;
+  };
+
+  const prev = button(-1);
+  const next = button(1);
+  const dots = el('div', 'ts-air-extra-dots');
+  dots.setAttribute('aria-hidden', 'true');
+  const shown = Math.min(count, 5);
+  dots.append(...Array.from({ length: shown }, () => el('span', '')));
+
+  const update = () => {
+    const index = Math.round(track.scrollLeft / (track.clientWidth || 1));
+    const first = Math.max(0, Math.min(index - 2, count - shown));
+    prev.hidden = index === 0;
+    next.hidden = index >= count - 1;
+    [...dots.children].forEach((dot, i) => {
+      dot.classList.toggle('on', first + i === index);
+      dot.classList.toggle('edge', (i === 0 && first > 0) || (i === shown - 1 && first + shown < count));
+    });
+  };
+
+  track.addEventListener('scroll', update, { passive: true });
+  update();
+
+  return [prev, next, dots];
+};
+
 const renderListing = (listing: SearchListing): HTMLElement | null => {
   const id = listingId(listing);
   const photo = listing.contextualPictures?.[0];
@@ -223,13 +284,20 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
   imageLink.setAttribute('aria-label', `View ${listing.subtitle || listing.title || 'listing'}`);
   const image = document.createElement('div');
   image.setAttribute('data-testid', 'listing-image');
-  const img = document.createElement('img');
-  img.src = photo.picture;
-  img.alt = '';
-  img.loading = 'lazy';
-  image.append(img);
+  const pictures = listing.contextualPictures!.flatMap((entry) => entry.picture || []);
+
+  image.append(...pictures.map((src) => {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    img.loading = 'lazy';
+
+    return img;
+  }));
   imageLink.append(image);
   frame.append(imageLink);
+
+  if (pictures.length > 1) frame.append(...carousel(image, pictures.length));
   const badge = listing.badges?.find((entry) => entry.text)?.text;
 
   if (badge) frame.append(el('div', 'ts-air-extra-badge', badge));
@@ -272,6 +340,14 @@ const renderListing = (listing: SearchListing): HTMLElement | null => {
 
   card.append(frame, info);
   wrapper.append(card);
+  const coordinate = listing.demandStayListing?.location?.coordinate;
+
+  // Pin the listing on Airbnb's map while hovered, as its own cards do (airbnb-map.ts).
+  if (coordinate) {
+    const spot = JSON.stringify({ lat: coordinate.latitude, lng: coordinate.longitude, label: amount || '★' });
+    wrapper.addEventListener('mouseenter', () => pinOnMap(spot));
+    wrapper.addEventListener('mouseleave', () => pinOnMap(null));
+  }
 
   return wrapper;
 };
@@ -298,6 +374,7 @@ export const extendSearchPage = (): void => {
 
   const removeExtras = () => {
     document.querySelectorAll('.ts-air-extra').forEach((card) => card.remove());
+    pinOnMap(null);
 
     for (const link of document.querySelectorAll<HTMLAnchorElement>('a[data-ts-air-original-href]')) {
       if (!link.dataset.tsAirOriginalHref) continue;

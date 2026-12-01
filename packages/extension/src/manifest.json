@@ -47,6 +47,27 @@
     },
     {
       "matches": [
+        "*://www.airbnb.com/s/*/homes*",
+        "*://www.airbnb.co.uk/s/*/homes*",
+        "*://www.airbnb.ie/s/*/homes*",
+        "*://www.airbnb.de/s/*/homes*",
+        "*://www.airbnb.at/s/*/homes*",
+        "*://www.airbnb.ch/s/*/homes*",
+        "*://www.airbnb.fr/s/*/homes*",
+        "*://www.airbnb.be/s/*/homes*",
+        "*://www.airbnb.nl/s/*/homes*",
+        "*://www.airbnb.es/s/*/homes*",
+        "*://www.airbnb.it/s/*/homes*",
+        "*://www.airbnb.pt/s/*/homes*",
+        "*://www.airbnb.ca/s/*/homes*",
+        "*://www.airbnb.com.au/s/*/homes*"
+      ],
+      "js": ["sites/airbnb-map.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "*://www.airbnb.com/rooms/*",
         "*://www.airbnb.co.uk/rooms/*",
         "*://www.airbnb.ie/rooms/*",
