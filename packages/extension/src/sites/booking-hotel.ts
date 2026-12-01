@@ -108,6 +108,60 @@ const formatGuest = (value: string) =>
 
 const formatRoom = (value: string) => value.replace(/\s+/g, ' ').trim();
 
+type RoomOffer = { price: string; value: number; row: Element };
+
+// Booking's rooms table lists the room types bookable for the searched dates,
+// one row per rate, the name only on a type's first row; with no dates there is
+// none, and null says so.
+const readRoomOffers = () => {
+  const offers = new Map<string, RoomOffer>();
+  let name = '';
+  let first: Element | null = null;
+
+  for (const row of document.querySelectorAll('#hprt-table tbody tr')) {
+    const nameEl = row.querySelector('.hprt-roomtype-icon-link');
+
+    if (nameEl) {
+      name = formatRoom(nameEl.textContent || '').toLowerCase();
+      first = row;
+    }
+
+    const price = row.querySelector('.bui-price-display__value .prco-valign-middle-helper')?.textContent?.replace(/\s+/g, ' ').trim();
+
+    if (!name || !first || !price) continue;
+    const value = Number(price.replace(/\D/g, ''));
+    const best = offers.get(name);
+
+    if (!best || value < best.value) offers.set(name, { price, value, row: first });
+  }
+
+  return offers.size ? offers : null;
+};
+
+const offerEl = (offer: RoomOffer | undefined) => {
+  if (!offer) {
+    const gone = el('span', 'ts-bp-offer is-gone', 'Unavailable');
+    gone.title = 'Not offered for your dates';
+
+    return gone;
+  }
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ts-bp-offer';
+  button.textContent = `${offer.price} ↓`;
+  button.title = 'Cheapest rate for your dates: see it in the rooms table';
+  // The row's own click and Enter open its Summary.
+  button.addEventListener('keydown', (event) => event.stopPropagation());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    offer.row.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+  });
+
+  return button;
+};
+
 const TIER_NEG: Tier = { cls: 'neg', color: '#F87171' };
 const TIER_MID: Tier = { cls: 'mid', color: '#E8B86D' };
 const TIER_POS: Tier = { cls: 'pos', color: '#4ADE80' };
@@ -794,6 +848,7 @@ waitForHotelData(async (hotelData) => {
         label: string,
         rows: { label: string; count: number; pct: number; reviews: Review[] }[],
         context: (row: string) => string,
+        offers?: Map<string, RoomOffer> | null,
       ) => {
         // One row only repeats the headline (a traveler filter leaves one guest type).
         if (rows.length < 2) return;
@@ -815,6 +870,12 @@ waitForHotelData(async (hotelData) => {
           const labelEl = el('span', 'ts-bp-label', row.label);
           labelEl.title = row.label;
           rowEl.appendChild(labelEl);
+
+          if (offers) {
+            rowEl.classList.add('has-offer');
+            rowEl.appendChild(offerEl(offers.get(row.label.toLowerCase())));
+          }
+
           const pctEl = el('span', 'ts-bp-pct', `${row.pct}%`);
           pctEl.style.color = rowTier.color;
           rowEl.appendChild(pctEl);
@@ -867,7 +928,7 @@ waitForHotelData(async (hotelData) => {
       };
 
       renderSection('By guest', guestRows, (guest) => `Every review here is from one kind of guest: ${guest}.`);
-      renderSection('By room', roomRows, (room) => `Every review here is from guests who stayed in one room type: ${room}.`);
+      renderSection('By room', roomRows, (room) => `Every review here is from guests who stayed in one room type: ${room}.`, readRoomOffers());
 
       if (reviewTexts.length >= MIN_REVIEWS_PER_GROUP) {
         const summaryWrapper = createIslandShell();
