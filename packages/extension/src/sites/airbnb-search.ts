@@ -1,6 +1,7 @@
+import { z } from 'zod';
 import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
 import { cacheGetMaybe, cacheSetMaybe } from '../shared/cache';
-import { setupScoreGrid } from '../shared/score-grid';
+import { setupScoreGrid, structuralContainers } from '../shared/score-grid';
 import { extendSearchPage } from './airbnb-search-extra';
 
 const CARD = '[data-testid="card-container"]';
@@ -88,19 +89,79 @@ const showNightlyRates = () => {
   }
 };
 
+// A minimum net-loved ratio, beside the results heading: scored listings below it
+// are hidden; unscored ones stay. User intent, kept across searches.
+const MIN_RATIO_KEY = 'airbnb_min_ratio';
+let minRatio: number | null = null;
+const ratioHidden = new WeakSet<HTMLElement>();
+
+const minRatioInput = Object.assign(document.createElement('input'), { type: 'number', min: '-100', max: '100', placeholder: 'any' });
+const hiddenCount = document.createElement('span');
+const minRatioControl = Object.assign(document.createElement('label'), { className: 'ts-air-min' });
+
+minRatioControl.append('Min ratio', minRatioInput, '%', hiddenCount);
+
+const filterByRatio = () => {
+  const heading = document.querySelector('[data-testid="stays-page-heading"]')?.closest('section');
+
+  if (heading && minRatioControl.previousElementSibling !== heading) heading.after(minRatioControl);
+  let hidden = 0;
+
+  for (const container of structuralContainers(CARD)([...document.querySelectorAll(CARD)])) {
+    for (const child of container.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      const ratio = child.querySelector('.nps-score-badge[data-nps-ratio]')?.getAttribute('data-nps-ratio');
+      const hide = minRatio !== null && ratio != null && child.querySelectorAll(CARD).length === 1 && Number(ratio) < minRatio;
+
+      if (hide) {
+        child.style.display = 'none';
+        ratioHidden.add(child);
+        hidden++;
+      } else if (ratioHidden.delete(child)) child.style.display = '';
+    }
+  }
+
+  const label = hidden ? `${hidden} hidden` : '';
+
+  if (hiddenCount.textContent !== label) hiddenCount.textContent = label;
+};
+
+minRatioInput.addEventListener('input', () => {
+  minRatio = minRatioInput.value.trim() === '' ? null : minRatioInput.valueAsNumber;
+  (minRatio === null ? chrome.storage.local.remove(MIN_RATIO_KEY) : chrome.storage.local.set({ [MIN_RATIO_KEY]: minRatio })).catch(() => {});
+  filterByRatio();
+});
+
+chrome.storage.local.get(MIN_RATIO_KEY).then(({ [MIN_RATIO_KEY]: stored }) => {
+  minRatio = z.number().safeParse(stored).data ?? null;
+  minRatioInput.value = minRatio === null ? '' : String(minRatio);
+  filterByRatio();
+}).catch(() => {});
+
 const nightStyle = document.createElement('style');
 
-nightStyle.textContent = '[data-ts-night]::after { content: attr(data-ts-night); align-self: baseline; margin-left: 4px; font-weight: 400; color: #6a6a6a; white-space: nowrap; }';
+nightStyle.textContent = `
+  [data-ts-night]::after { content: attr(data-ts-night); align-self: baseline; margin-left: 4px; font-weight: 400; color: #6a6a6a; white-space: nowrap; }
+  .ts-air-min { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; line-height: 18px; color: #6a6a6a; white-space: nowrap; }
+  .ts-air-min input { width: 7ch; height: 32px; padding: 0 8px; border: 1px solid #b0b0b0; border-radius: 8px; font: inherit; color: #222; background: #fff; }
+  .ts-air-min input:focus-visible { outline: 2px solid #222; outline-offset: 1px; }
+  .ts-air-min span:not(:empty) { margin-left: 4px; }
+`;
 
 document.head.append(nightStyle);
 
-showNightlyRates();
+const refreshPage = () => {
+  showNightlyRates();
+  filterByRatio();
+};
+
+refreshPage();
 
 let nightTimer: ReturnType<typeof setTimeout>;
 
 new MutationObserver(() => {
   clearTimeout(nightTimer);
-  nightTimer = setTimeout(showNightlyRates, 200);
+  nightTimer = setTimeout(refreshPage, 200);
 }).observe(document.body, { childList: true, subtree: true, characterData: true });
 
 const listingId = (card: Element): string | null => {
