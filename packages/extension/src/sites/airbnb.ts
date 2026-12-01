@@ -1,11 +1,19 @@
 import { addCommas, el } from '../shared/utils';
 import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
 import { getActiveLLM } from '../shared/config';
-import { betterAlternativeRule, buildSummarizeWidget, DIVIDED_RULE } from '../shared/review-summary';
-import { quoteCards } from '../shared/review-search';
+import { betterAlternativeRule, buildSummarizeWidget, DIVIDED_RULE, keywordSummaryPrompt, SAMPLE_MAX, summarizeMatches } from '../shared/review-summary';
+import { buildSearchSection, orSearch, quoteCards, runSearch, searchWith, type SearchReviewFields } from '../shared/review-search';
 import { createIslandShell } from '../shared/score-island';
 import { expectMount } from '../shared/breakage';
-import { fetchAirbnbReviewSample, sampleText } from './airbnb-reviews';
+import { AIRBNB_SEARCH_MAX, fetchAirbnbReviewSample, fetchAllAirbnbReviews, sampleText, searchAirbnbReviews, type AirbnbSampleReview } from './airbnb-reviews';
+
+// A search match, and the words its card shows: the translation, or the guest's
+// own words when only they hold the term.
+type Hit = AirbnbSampleReview & { shown: string };
+
+const hitCard = (h: Hit): SearchReviewFields => ({ rating: h.rating, body: h.shown, meta: h.meta, reply: h.reply });
+
+const holds = (text: string | undefined, terms: string[]) => !!text && terms.some((term) => text.toLowerCase().includes(term));
 
 // The listing score sits in a distinct panel near Airbnb's own rating. Its
 // working opens on hover or keyboard focus.
@@ -137,11 +145,64 @@ if (listingId) {
     return pendingReviews;
   };
 
+  const reviewCount = async () => stats?.count ?? (await loadReviewSample()).total;
+  // Every review, once the search box is first used: Airbnb's own search reads
+  // only each guest's own words, so the translations are searched here.
+  let downloaded: Promise<AirbnbSampleReview[]> | null = null;
+
+  const allReviews = () => (downloaded ??= reviewCount().then((count) => fetchAllAirbnbReviews(listingId, count)).catch((error) => {
+    downloaded = null;
+    throw error;
+  }));
+
+  const searchLocal = async (terms: string[]) => ({
+    matches: (await allReviews()).flatMap((r): Hit[] => {
+      if (holds(`${r.text} ${r.meta || ''}`, terms)) return [{ ...r, shown: r.text }];
+
+      return r.original && holds(r.original, terms) ? [{ ...r, shown: r.original }] : [];
+    }),
+  });
+
+  // Reviews only Airbnb's search reached, so an Ask's receipts show as cards too.
+  const found: Hit[] = [];
+
+  const searchRemote = orSearch(async (term) => {
+    const hit = await searchAirbnbReviews(listingId, term);
+    const reviews = hit.reviews.map((r) => ({ ...r, shown: r.text }));
+    found.push(...reviews);
+
+    return { reviews, total: hit.total };
+  }, { text: sampleText, date: (r) => r.date || '' });
+
+  const search = async (terms: string[]) => ((await reviewCount()) > AIRBNB_SEARCH_MAX ? searchRemote : searchLocal)(terms);
+  const cacheKey = `airbnb-summary-v4-${listingId}`;
+  // An Ask searches every review only where the Sample lacks some.
+  const searchAsk = stats && stats.count > SAMPLE_MAX ? { search: searchWith(async (terms) => (await search(terms)).matches, sampleText, (r) => r.rating), open: (query: string) => runSearch(wrapper, query) } : undefined;
+  const searchSlot = el('div');
+  wrapper.append(searchSlot);
+
+  void reviewCount().then((count) => {
+    const section = buildSearchSection<Hit>({
+      reviews: [],
+      total: count,
+      search,
+      fields: hitCard,
+      toText: sampleText,
+      summaryPrompt: keywordSummaryPrompt,
+      exampleQuery: 'noise',
+      mountSummarize: summarizeMatches(cacheKey, { searchAsk }),
+    });
+
+    if (count <= AIRBNB_SEARCH_MAX) section.addEventListener('focusin', () => void allReviews().catch(() => {}), { once: true });
+    searchSlot.append(section);
+  }).catch(() => {});
+
   buildSummarizeWidget({
     wrapper,
-    cacheKey: `airbnb-summary-v4-${listingId}`,
+    cacheKey,
     summaryPrompt: SUMMARY_PROMPT,
     questionPlaceholder: 'Ask about this stay…',
+    searchAsk,
     autoSummarize: true,
     questionPrompt: 'Answer using only these Airbnb guest reviews. Give concrete details, pay attention to low-rated reviews, and note when guests disagree.',
     fetchReviews: async () => {
@@ -150,7 +211,7 @@ if (listingId) {
 
       return sample.reviews.map(sampleText);
     },
-    renderQuote: quoteCards(async () => (await loadReviewSample()).reviews, sampleText, (r) => ({ rating: r.rating, body: r.text, meta: r.meta, reply: r.reply })),
+    renderQuote: quoteCards(async () => [...(await loadReviewSample()).reviews, ...((await downloaded?.catch(() => null)) ?? []), ...found], sampleText, (r) => ({ rating: r.rating, body: r.text, meta: r.meta, reply: r.reply })),
   });
 
   const mountReviews = (): boolean => {
