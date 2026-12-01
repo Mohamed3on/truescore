@@ -102,16 +102,21 @@ const minRatioControl = Object.assign(document.createElement('label'), { classNa
 minRatioControl.append('Min ratio', minRatioInput, '%', hiddenCount);
 
 const filterByRatio = () => {
-  const heading = document.querySelector('[data-testid="stays-page-heading"]')?.closest('section');
+  // The heading's column sits alone in a row: join it there, on the same line.
+  const headingColumn = document.querySelector('[data-testid="stays-page-heading"]')?.closest('section')?.parentElement;
 
-  if (heading && minRatioControl.previousElementSibling !== heading) heading.after(minRatioControl);
+  if (headingColumn && minRatioControl.previousElementSibling !== headingColumn) headingColumn.after(minRatioControl);
   let hidden = 0;
+  let scored = 0;
 
   for (const container of structuralContainers(CARD)([...document.querySelectorAll(CARD)])) {
     for (const child of container.children) {
       if (!(child instanceof HTMLElement)) continue;
       const ratio = child.querySelector('.nps-score-badge[data-nps-ratio]')?.getAttribute('data-nps-ratio');
-      const hide = minRatio !== null && ratio != null && child.querySelectorAll(CARD).length === 1 && Number(ratio) < minRatio;
+      const single = ratio != null && child.querySelectorAll(CARD).length === 1;
+      const hide = minRatio !== null && single && Number(ratio) < minRatio;
+
+      if (single) scored++;
 
       if (hide) {
         child.style.display = 'none';
@@ -121,7 +126,7 @@ const filterByRatio = () => {
     }
   }
 
-  const label = hidden ? `${hidden} hidden` : '';
+  const label = hidden ? `${hidden} hidden (${Math.round((hidden / scored) * 100)}%)` : '';
 
   if (hiddenCount.textContent !== label) hiddenCount.textContent = label;
 };
@@ -142,7 +147,7 @@ const nightStyle = document.createElement('style');
 
 nightStyle.textContent = `
   [data-ts-night]::after { content: attr(data-ts-night); align-self: baseline; margin-left: 4px; font-weight: 400; color: #6a6a6a; white-space: nowrap; }
-  .ts-air-min { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; line-height: 18px; color: #6a6a6a; white-space: nowrap; }
+  .ts-air-min { display: inline-flex; align-items: center; gap: 6px; margin-left: 16px; font-size: 14px; line-height: 18px; color: #6a6a6a; white-space: nowrap; }
   .ts-air-min input { width: 7ch; height: 32px; padding: 0 8px; border: 1px solid #b0b0b0; border-radius: 8px; font: inherit; color: #222; background: #fff; }
   .ts-air-min input:focus-visible { outline: 2px solid #222; outline-offset: 1px; }
   .ts-air-min span:not(:empty) { margin-left: 4px; }
