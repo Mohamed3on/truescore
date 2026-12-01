@@ -623,6 +623,26 @@
   border-color: rgba(109, 211, 206, 0.14);
 }
 
+.ts-bp .ars-section--divided {
+  background: rgba(232, 184, 109, 0.07);
+  border-color: rgba(232, 184, 109, 0.14);
+}
+
+.ts-bp .ars-section--divided .ars-section-title { color: var(--ts-mid); }
+
+.ts-bp .ars-split,
+.ts-bp .ars-split > .ars-receipt-quotes { color: rgba(255, 255, 255, 0.8); }
+.ts-bp .ars-split-topic { font-weight: 600; color: var(--ts-ink-1); }
+.ts-bp .ars-split-share { font-weight: 500; color: var(--ts-ink-3); }
+.ts-bp .ars-split-count.pos,
+.ts-bp .ars-split-mark.pos { color: var(--ts-pos); }
+.ts-bp .ars-split-count.neg,
+.ts-bp .ars-split-mark.neg { color: var(--ts-neg); }
+.ts-bp .ars-split-bar { height: 4px; }
+.ts-bp .ars-split-bar > i { min-width: 4px; border-radius: 2px; }
+.ts-bp .ars-split-bar > .pos { background: rgba(74, 222, 128, 0.7); }
+.ts-bp .ars-split-bar > .neg { background: rgba(248, 113, 113, 0.7); }
+
 .ts-bp .ars-section-title {
   font-size: 9px;
   letter-spacing: 0.12em;
