@@ -15,6 +15,7 @@ const MIN_REVIEWS_PER_GROUP = 3;
 // the variants table.
 const MIN_ROW_SUMMARY_REVIEWS = 5;
 const PAGE_SIZE = 25;
+const FADE_BELOW = 5;
 const DEFAULT_REVIEW_LIMIT = 500;
 const REVIEW_LIMIT_OPTIONS = [100, 200, 500];
 const REVIEWS_CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -893,6 +894,12 @@ waitForHotelData(async (hotelData) => {
           if (row.pct > overallPct) {
             rowEl.classList.add('is-above');
             pctEl.title = `Above this hotel's ${overallPct}%`;
+          }
+
+          // A point or two under the hotel is noise; this far under is not.
+          if (row.pct <= overallPct - FADE_BELOW) {
+            rowEl.classList.add('is-below');
+            pctEl.title = `Below this hotel's ${overallPct}%`;
           }
 
           rowEl.appendChild(pctEl);
