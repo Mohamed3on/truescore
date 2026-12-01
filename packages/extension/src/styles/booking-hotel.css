@@ -417,17 +417,17 @@
   vertical-align: 1px;
 }
 
-/* A row well below the hotel fades back; a room's price stays bookable at full strength. */
-.ts-bp-row.is-below > :not(.ts-bp-offer) {
+/* A row well below the hotel, or a room not bookable for your dates, fades back; a room's price stays bookable at full strength. */
+.ts-bp-row:is(.is-below, .is-unavailable) > :not(.ts-bp-offer) {
   opacity: 0.5;
   transition: opacity 0.15s;
 }
 
 @media (hover: hover) {
-  .ts-bp-row.is-below:hover > * { opacity: 1; }
+  .ts-bp-row:is(.is-below, .is-unavailable):hover > * { opacity: 1; }
 }
 
-.ts-bp-row.is-below:is(.is-picked, :focus-visible) > * { opacity: 1; }
+.ts-bp-row:is(.is-below, .is-unavailable):is(.is-picked, :focus-visible) > * { opacity: 1; }
 
 /* Size, beds and rooms left, on a line of their own under the room name. */
 .ts-bp-room-details {

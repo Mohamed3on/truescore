@@ -888,6 +888,7 @@ waitForHotelData(async (hotelData) => {
 
           if (offers) {
             rowEl.classList.add('has-offer');
+            rowEl.classList.toggle('is-unavailable', !offer);
             rowEl.appendChild(offerEl(offer));
           }
 
