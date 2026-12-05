@@ -160,7 +160,7 @@ From the repo root locally:
 SERVER=root@65.108.153.112 ./deploy/sync.sh
 ```
 
-This rsyncs source (excluding `.env`, `node_modules`, `.git`, `deploy/`), runs `bun install` on the server, and restarts the service. Each box keeps its own `.env`.
+Push first: the box fetches the pushed `HEAD` and runs `deploy/box.sh` from a clean checkout (`/usr/local/bin/app-deploy`, from bjj-stats `server/box/app-deploy.sh`), which rsyncs it to `/opt/truescore` (excluding `.env`, `node_modules`), runs `bun install`, restarts the service and smoke-tests a lookup. Each box keeps its own `.env`. CI does the same on pushes to main that touch the web, with a key that may run nothing else (`command="/usr/local/bin/app-deploy truescore",restrict` in root's `authorized_keys`; secret `DEPLOY_SSH_KEY`). The breakage workflow's key (`BREAKAGE_SSH_KEY`) logs in as `truescore` and may only run `deploy/breakage.sh`.
 
 ## Password
 

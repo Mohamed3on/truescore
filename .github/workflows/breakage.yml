@@ -22,7 +22,7 @@ jobs:
     steps:
       - name: Configure SSH
         env:
-          SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          SSH_KEY: ${{ secrets.BREAKAGE_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -32,14 +32,10 @@ jobs:
 
       # Over SSH: Cloudflare challenges runner IPs (see deploy-web.yml). No page paths:
       # this repo's issues and logs are public, and paths are the owner's browsing.
+      # The key logs in as truescore and may run only deploy/breakage.sh (the query).
       - name: Read the latest verdicts
         run: |
-          ssh root@65.108.153.112 sqlite3 -readonly /var/lib/truescore/cache.sqlite > latest.tsv <<'SQL'
-          .mode tabs
-          SELECT json_extract(data, '$.site'), json_extract(data, '$.check'), json_extract(data, '$.ok'),
-                 json_extract(data, '$.version'), max(ts)
-          FROM session_events WHERE type = 'breakage' GROUP BY 1, 2;
-          SQL
+          ssh -T truescore@65.108.153.112 > latest.tsv
           rm ~/.ssh/id_ed25519
           cat latest.tsv
 

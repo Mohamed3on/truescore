@@ -32,7 +32,7 @@ jobs:
 
       - name: Configure SSH
         env:
-          SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
@@ -42,22 +42,8 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H 65.108.153.112 >> ~/.ssh/known_hosts
 
-      - name: Sync to Hetzner
-        env:
-          SERVER: root@65.108.153.112
-        run: ./deploy/sync.sh
-
-      - name: Smoke test
-        # Hit the live service over SSH against localhost. Cloudflare serves the
-        # runner IP a 403 managed challenge, and the origin is firewalled to
-        # Cloudflare IPs, so SSH is the only path in. Retry to ride out the cold
-        # first lookup (cookie bake + Google fetch via the residential proxy). The
-        # API wants the shared password, read from the box's own .env.
-        run: |
-          for i in $(seq 1 6); do
-            if ssh root@65.108.153.112 'curl -s --max-time 30 -X POST http://localhost/api/lookup -H "Content-Type: application/json" -H "x-truescore-key: $(sed -n s/^TRUESCORE_PASSWORD=//p /opt/truescore/.env)" -d "{\"url\":\"https://www.google.com/maps/place/Eiffel+Tower/@48.8583701,2.2922873,17z/data=!4m6!3m5!1s0x47e66e2964e34e2d:0x8ddca9ee380ef7e0\"}" | grep -qE "\"scorePct\":[0-9]+"'; then
-              echo "smoke test passed (attempt $i)"; exit 0
-            fi
-            echo "attempt $i failed — retrying in 10s"; sleep 10
-          done
-          echo "smoke test failed after 6 attempts"; exit 1
+      # The key may only run app-deploy truescore with this commit: the box fetches it, runs
+      # deploy/box.sh (sync, bun install, restart) and smoke-tests a lookup against localhost
+      # (Cloudflare challenges runner IPs, and the origin is firewalled to Cloudflare).
+      - name: Deploy to Hetzner
+        run: ssh root@65.108.153.112 "$GITHUB_SHA"
