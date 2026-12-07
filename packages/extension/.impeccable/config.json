@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "proxima nova",
+        "createdAt": "2026-12-07T18:43:25.042Z",
+        "reason": "Goodreads host font: TrueScore panels on Goodreads match the host page's type (host-native placement, DESIGN.md daylight skin uses the host's fonts)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "lato",
+        "createdAt": "2026-12-07T18:43:25.056Z",
+        "reason": "Goodreads host font: TrueScore panels on Goodreads match the host page's type (host-native placement, DESIGN.md daylight skin uses the host's fonts)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "merriweather",
+        "createdAt": "2026-12-07T18:43:25.070Z",
+        "reason": "Goodreads host font: TrueScore panels on Goodreads match the host page's type (host-native placement, DESIGN.md daylight skin uses the host's fonts)"
+      }
+    ]
+  }
+}
