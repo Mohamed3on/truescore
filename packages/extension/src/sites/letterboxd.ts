@@ -605,25 +605,27 @@ async function fetchRecentReviews(slug: string): Promise<LbxReview[]> {
     Array.from({ length: CONFIG.RECENT_REVIEW_PAGES }, (_, i) => fetchReviewPage(slug, i + 1).catch(() => ''))
   );
 
-  const reviews: LbxReview[] = [];
+  // The list cuts a review past ~450 characters at "…" (the page's own script adds
+  // its "more"); its full text is at the body's data-full-text-url, fetched only
+  // for the ones cut.
+  const fullText = async (body: HTMLElement | null): Promise<string> => {
+    const url = body?.textContent?.trim().endsWith('…') ? body.dataset.fullTextUrl : undefined;
+    const html = url ? await throttledFetch(url, { credentials: 'include' }).then((r) => r.text()).catch(() => '') : '';
+
+    return (html ? parser.parseFromString(html, 'text/html').body : body)?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
+  };
+
+  const entries = pages.flatMap((html) => [...parser.parseFromString(html, 'text/html').querySelectorAll('.production-viewing')]);
+
+  const read = await Promise.all(entries.map(async (entry) => ({
+    text: await fullText(entry.querySelector<HTMLElement>('.js-review-body')),
+    rating: ratingValue(entry.querySelector('svg.-rating[aria-label]')?.getAttribute('aria-label') ?? ''),
+    date: entry.querySelector('time[datetime]')?.getAttribute('datetime') ?? '',
+  })));
+
   const seen = new Set<string>();
 
-  for (const html of pages) {
-    const doc = parser.parseFromString(html, 'text/html');
-    doc.querySelectorAll('.production-viewing').forEach((entry) => {
-      const text = entry.querySelector('.js-review-body')?.textContent?.trim().replace(/\s+/g, ' ') ?? '';
-
-      if (text.length < 20 || seen.has(text)) return;
-      seen.add(text);
-      reviews.push({
-        text,
-        rating: ratingValue(entry.querySelector('svg.-rating[aria-label]')?.getAttribute('aria-label') ?? ''),
-        date: entry.querySelector('time[datetime]')?.getAttribute('datetime') ?? '',
-      });
-    });
-  }
-
-  return reviews;
+  return read.filter(({ text }) => text.length >= 20 && !seen.has(text) && seen.add(text));
 }
 
 // =============================================================================
