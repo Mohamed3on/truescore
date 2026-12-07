@@ -146,6 +146,24 @@ const STYLES = `
 .rc-highlight:has(.ars-receipt) .rc-h-text { flex: 1; }
 .ars-receipt-quote { margin: 0; padding: 6px 8px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); border-radius: 6px; }
 .ars-receipt-more { font-size: 11px; opacity: .65; }
+/* A book's or film's divided topic (buildMediaSummary): its name, the share that
+   like it and each side's count, a bar of the two, then what each side says. */
+.ts-media-split .ars-split-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.ts-media-split .ars-split-topic { font-weight: 600; }
+.ts-media-split .ars-split-share { font-size: .85em; opacity: .7; font-variant-numeric: tabular-nums; }
+.ts-media-split .ars-split-counts { display: inline-flex; gap: 2px; }
+.ts-media-split .ars-receipt.ars-split-count { margin: 0; padding: 0 5px; font-size: .85em; opacity: 1; border-color: transparent; border-radius: 4px; }
+.ts-media-split .ars-receipt.ars-split-count[aria-expanded="true"] { background: color-mix(in srgb, currentColor 12%, transparent); border-color: color-mix(in srgb, currentColor 45%, transparent); }
+@media (hover: hover) and (pointer: fine) { .ts-media-split .ars-receipt.ars-split-count:hover { border-color: color-mix(in srgb, currentColor 30%, transparent); } }
+.ts-media-split .ars-split-count:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.ts-media-split .ars-split-count.pos, .ts-media-split .ars-split-mark.pos { color: var(--ts-praise, #15803D); }
+.ts-media-split .ars-split-count.neg, .ts-media-split .ars-split-mark.neg { color: var(--ts-complain, #C2410C); }
+.ts-media-split .ars-split-bar { display: flex; gap: 2px; height: 3px; max-width: 16rem; margin: 4px 0 3px; }
+.ts-media-split .ars-split-bar > i { flex: 0 0 0; min-width: 3px; border-radius: 2px; opacity: .75; }
+.ts-media-split .ars-split-bar > .pos { background: var(--ts-praise, #15803D); }
+.ts-media-split .ars-split-bar > .neg { background: var(--ts-complain, #C2410C); }
+.ts-media-split .ars-split-side { display: grid; grid-template-columns: 1em 1fr; align-items: baseline; }
+.ts-media-split .ars-split-mark { font-size: .6em; }
 /* A listed review's stance on the subject, after its stars (stanceMark). */
 .ts-stance { font-size: 10px; line-height: 1; color: var(--ts-praise, #15803D); }
 .ts-stance.complain { color: var(--ts-complain, #C2410C); }

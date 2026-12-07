@@ -7,7 +7,7 @@ import { askReviews, mountAskView, type SearchAsk } from './review-ask';
 import { bySupport, drawSplit, isDivided, netScore, PLAIN_PROSE, enter, fadeIn, foldAway, mountBullets, parseOrQuery, receiptsFor, smoothDrafts, writeMarkdown, type AskSearch, type SearchReviews } from '@truescore/gmaps-shared';
 import type { JSONSchema7 } from 'ai';
 import * as z from 'zod/mini';
-import { readAnswers, readSupport, receiptButton } from './jev';
+import { ensureJevStyles, readAnswers, readSupport, receiptButton } from './jev';
 
 // Rivals checked per summary, at a search and a Jev read each.
 const MAX_RIVALS = 3;
@@ -171,6 +171,9 @@ export const withReceipts = async (parsed: any, reviews: string[], search?: Sear
 // Draws one of the texts the model read as the site's review card (see
 // quoteCards); null leaves it as the text.
 export type RenderQuote = (text: string) => HTMLElement | null | Promise<HTMLElement | null>;
+
+// A quote shown as its text: a book's or film's reviews have no card to draw.
+const noCard: RenderQuote = () => null;
 
 const receiptFor = (item: HTMLElement, { n, quotes }: Receipt, checkedOf: number | undefined, renderQuote: RenderQuote) =>
   receiptButton(item, n, quotes, renderQuote, checkedOf ? `Of the ${RECEIPT_REVIEWS} longest of ${checkedOf} reviews — show the ones that say this` : undefined);
@@ -754,15 +757,28 @@ export const summarizeMatches = (cacheKey: string, opts: Pick<SummarizeWidgetOpt
     ...opts,
   });
 
+// What a book's or film's reviewers disagree on, as DIVIDED_RULE asks it of a
+// product's, each side a line Jev counts (withMediaReceipts). A one-line point
+// "for some" hid how many stood on each side and what the others said.
+const MEDIA_DIVIDED_RULE = `divided: the things reviewers disagree on, 2+ liking it and 2+ disliking it, the most-mentioned first, at most ${MAX_DIVIDED} — topic: the thing both sides speak of, in a few words and without the verdict ("The pacing", not "The slow pacing"); liked: in one short sentence, what those who like it say of it, as praise; disliked: what those who don't say of that same thing. A thing reviewers only praise or only fault isn't divided. An empty list if reviewers disagree on nothing.
+
+Each point takes one side only, never both ("drags for some, though most…"), and none is about a divided topic: everything said for or against one goes in its two lines.`;
+
 // A book's or film's summary: a verdict, then the points the most reviewers
-// make, each loved, disliked or divided. A kind no common point falls under has
-// none, so a film everyone loves shows no complaints and one everyone pans no
-// praise. Each point is written before it's judged: with `sentiment` first, the
-// mark led and the text followed (a pan's five complaints came out "loved").
+// make, each loved or disliked, and the things they're divided on. A kind no
+// common point falls under has none, so a film everyone loves shows no
+// complaints and one everyone pans no praise. Each point is written before it's
+// judged: with `sentiment` first, the mark led and the text followed (a pan's
+// five complaints came out "loved"). `divided` is written first, so its sides
+// stay out of the points.
 export const MEDIA_SUMMARY_SCHEMA: JSONSchema7 = {
   type: 'object',
   properties: {
     verdict: { type: 'string', description: 'One sentence: how strongly reviewers recommend it, and to whom.' },
+    divided: {
+      type: 'array',
+      items: { type: 'object', properties: { topic: { type: 'string' }, liked: { type: 'string' }, disliked: { type: 'string' } }, required: ['topic', 'liked', 'disliked'], additionalProperties: false },
+    },
     points: {
       type: 'array',
       description: 'The most common points, most-made first.',
@@ -770,20 +786,61 @@ export const MEDIA_SUMMARY_SCHEMA: JSONSchema7 = {
         type: 'object',
         properties: {
           text: { type: 'string', description: 'The thing in **bold**, then its effect in a short sentence.' },
-          sentiment: { type: 'string', enum: ['loved', 'disliked', 'divided'], description: 'Whether the point is praise (loved) or a complaint (disliked); divided only when many reviewers land on each side.' },
+          sentiment: { type: 'string', enum: ['loved', 'disliked'], description: 'Whether the point is praise (loved) or a complaint (disliked).' },
         },
         required: ['text', 'sentiment'],
         additionalProperties: false,
       },
     },
   },
-  required: ['verdict', 'points'],
+  required: ['verdict', 'divided', 'points'],
   additionalProperties: false,
 };
 
-// A point's sentiment as MEDIA_SUMMARY_SCHEMA allows it; one still streaming in
-// is none of these yet.
+// A point's sentiment as MEDIA_SUMMARY_SCHEMA allows it, or as a summary cached
+// before divided topics wrote it; one still streaming in is none of these yet.
 const MEDIA_SENTIMENT = z.enum(['loved', 'disliked', 'divided']);
+
+type MediaPoint = { text: string; sentiment: string; receipt?: Receipt };
+
+// The media summary with its receipts, as withReceipts does a product's: each
+// point keeps how many reviews make it and which, one too few make is dropped,
+// and a divided topic keeps its two counted sides where enough reviews take
+// each (isDivided); where they don't, each side stands as a point of its own.
+// Unchanged when Jev can't read them.
+const withMediaReceipts = async (parsed: any, reviews: string[]) => {
+  const texts = reviews.slice(0, RECEIPT_REVIEWS);
+  const topics = dividedOf(parsed).filter((t) => t.liked && t.disliked).slice(0, MAX_DIVIDED);
+  const points: MediaPoint[] = (Array.isArray(parsed.points) ? parsed.points : []).filter((p: any) => p?.text && MEDIA_SENTIMENT.safeParse(p.sentiment).success);
+  const sides = topics.flatMap((t) => [t.liked, t.disliked]);
+  const checked = await receiptsFor([...points.map((p) => p.text), ...sides], texts, [], { support: readSupport, answers: readAnswers });
+
+  if (!checked) return parsed;
+
+  const receiptOf = (i: number): Receipt | undefined => {
+    const r = checked.points[i];
+
+    return r ? { n: r.support, quotes: r.quotes } : undefined;
+  };
+
+  const backed = (p: MediaPoint, receipt: Receipt | undefined): MediaPoint[] => (receipt ? [{ ...p, receipt }] : []);
+  const kept = points.flatMap((p, i) => backed(p, receiptOf(i)));
+  const divided: Divided[] = [];
+
+  topics.forEach((t, i) => {
+    const [pos, neg] = [receiptOf(points.length + 2 * i), receiptOf(points.length + 2 * i + 1)];
+
+    if (pos && neg && isDivided(pos.n, neg.n)) divided.push({ ...t, pos, neg });
+    else kept.push(...backed({ text: `**${t.topic}**: ${t.liked}`, sentiment: 'loved' }, pos), ...backed({ text: `**${t.topic}**: ${t.disliked}`, sentiment: 'disliked' }, neg));
+  });
+
+  // Most-backed first, so the kind the most reviews make leads too.
+  const withChecks: any = { ...parsed, points: kept.sort((a, b) => b.receipt!.n - a.receipt!.n), divided };
+
+  if (reviews.length > texts.length) withChecks.receiptsOf = reviews.length;
+
+  return withChecks;
+};
 
 // The stance marks reviews already carry (STANCE_MARKS' ▲ ▼ ●), drawn so the
 // three match in size and centre on a point's first line.
@@ -877,6 +934,16 @@ export const buildMediaSummary = ({
     const texts = new Map<number, HTMLElement>();
     const kinds: string[] = [];
     let started = false;
+    let splits = false;
+
+    const markOf = (li: HTMLElement, sentiment: z.infer<typeof MEDIA_SENTIMENT>) => {
+      const mark = MEDIA_MARKS[sentiment];
+      const m = li.appendChild(el('span', `${p}-mark`));
+      m.setAttribute('role', 'img');
+      m.setAttribute('aria-label', mark.label);
+      m.title = mark.label;
+      m.innerHTML = `<svg viewBox="0 0 8 8" width="8" height="8" fill="currentColor" aria-hidden="true">${mark.glyph}</svg>`;
+    };
 
     return (data: any) => {
       const value = String(data?.verdict ?? '').trim();
@@ -898,17 +965,12 @@ export const buildMediaSummary = ({
         const sentiment = MEDIA_SENTIMENT.safeParse(point?.sentiment);
 
         if (!sentiment.success) return;
-        const mark = MEDIA_MARKS[sentiment.data];
 
         if (!texts.has(i)) {
           if (!kinds.includes(point.sentiment)) kinds.push(point.sentiment);
           const li = el('li', `${p}-point`);
           li.dataset.sentiment = point.sentiment;
-          const m = li.appendChild(el('span', `${p}-mark`));
-          m.setAttribute('role', 'img');
-          m.setAttribute('aria-label', mark.label);
-          m.title = mark.label;
-          m.innerHTML = `<svg viewBox="0 0 8 8" width="8" height="8" fill="currentColor" aria-hidden="true">${mark.glyph}</svg>`;
+          markOf(li, sentiment.data);
           texts.set(i, li.appendChild(el('span', `${p}-text`)));
           const kind = kinds.indexOf(point.sentiment);
           list.insertBefore(li, [...list.children].find((c) => kinds.indexOf(c.getAttribute('data-sentiment') ?? '') > kind) ?? null);
@@ -917,8 +979,27 @@ export const buildMediaSummary = ({
         }
 
         // Only some providers write the sentiment last; with it first, the text is still coming.
-        writeMarkdown(texts.get(i)!, String(point.text ?? '').trim(), renderMarkdownInline);
+        const text = texts.get(i)!;
+        writeMarkdown(text, String(point.text ?? '').trim(), renderMarkdownInline);
+
+        if (point.receipt && !text.querySelector('.ars-receipt')) text.appendChild(receiptFor(text, point.receipt, data.receiptsOf, noCard));
       });
+
+      // A checked summary's divided topics (a streaming one's aren't drawn: one
+      // its reviews don't split on becomes points), after every point.
+      const topics = dividedOf(data);
+
+      if (!splits && topics.length) {
+        splits = true;
+        ensureJevStyles();
+
+        for (const t of topics) {
+          const li = list.appendChild(el('li', `${p}-point`));
+          li.dataset.sentiment = 'divided';
+          markOf(li, 'divided');
+          splitRow(li.appendChild(el('div', `${p}-text ars-split ts-media-split`)), t, data.receiptsOf, noCard);
+        }
+      }
     };
   };
 
@@ -961,12 +1042,15 @@ export const buildMediaSummary = ({
         points: (Array.isArray(target?.points) ? target.points : []).map((point: any, i: number) => ({ ...point, text: grow(shown?.points?.[i]?.text, String(point?.text ?? '')) })),
       }));
 
-      const data = await llmSummarize(texts, isComputed(summaryPrompt) ? summaryPrompt(texts) : summaryPrompt, MEDIA_SUMMARY_SCHEMA, drafts.push)
-        .finally(drafts.stop);
-
+      const prompt = `${isComputed(summaryPrompt) ? summaryPrompt(texts) : summaryPrompt}\n\n${MEDIA_DIVIDED_RULE}`;
+      const written = await llmSummarize(texts, prompt, MEDIA_SUMMARY_SCHEMA, drafts.push).finally(drafts.stop);
+      draw(written);
+      // Redrawn whole once checked: points drop or reorder, and the splits join.
+      body.setAttribute('aria-busy', 'true');
+      const data = await withMediaReceipts(written, texts).finally(() => body.removeAttribute('aria-busy'));
 
       if (summaryCacheKey) cacheSet(summaryCacheKey, data);
-      draw(data);
+      renderMediaSummary(data);
       showingSummary = true;
     } catch (e: any) {
       note(`${p}-error`, e.message);

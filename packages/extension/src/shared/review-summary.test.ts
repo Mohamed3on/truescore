@@ -233,7 +233,7 @@ test('a summary shows as it is written, dim until checked, then drops and orders
 
 const mediaSummary = async (summaryCacheKey: string | null) => (await import('./review-summary')).buildMediaSummary({
   anchor: document.createElement('div').appendChild(document.createElement('div')), classPrefix: 'gr-summary', heading: 'Reader Reviews',
-  summaryPrompt: 'p', summaryCacheKey, summaryTtl: 60_000, initialButtonLabel: '✦ Summarize', fetchReviews: async () => ['a review'],
+  summaryPrompt: 'p', summaryCacheKey, summaryTtl: 60_000, initialButtonLabel: '✦ Summarize', fetchReviews: async () => ['r1', 'r2', 'r3', 'r4', 'r5'],
 });
 
 // The verdict, then each point as "its mark's label: its text".
@@ -267,6 +267,31 @@ test('a cached media summary shows on mount, and one cached in an older shape wa
 
   expect(mediaDraft(await mounted('media-summary-test-now'))).toBe('Read it | Loved: Prose sings');
   expect(mediaDraft(await mounted('media-summary-test-old'))).toBe('');
+});
+
+test('a media summary, once checked, drops points too few reviews make and counts the sides of a real split', async () => {
+  stream = {
+    partials: [],
+    whole: {
+      verdict: 'Watch it',
+      divided: [{ topic: 'The pace', liked: 'Earns the ending', disliked: 'Drags' }, { topic: 'The tone', liked: 'Earned', disliked: 'Manipulative' }],
+      points: [{ text: '**Lead** shines', sentiment: 'loved' }, { text: '**Score** grates', sentiment: 'disliked' }],
+    },
+  };
+  // "Score" has one review, too few; "The tone" is 4 to 0: no split, its praise a point.
+  const backed = new Map([['**Lead** shines', 5], ['Earned', 4], ['Earns the ending', 3], ['Drags', 2], ['**Score** grates', 1]]);
+  jev.support = async (points) => points.map((p) => [...Array(backed.get(p) ?? 0).keys()]);
+
+  try {
+    const section = await mediaSummary(null);
+    elementAt(section, '.gr-summary-btn', HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(mediaDraft(section)).toBe('Watch it | Loved: Lead shines5 reviews | Loved: The tone: Earned4 reviews | Divided: The pace60% like it▲3▼2▲Earns the ending▼Drags');
+  } finally {
+    stream = undefined;
+    jev.support = undefined;
+  }
 });
 
 test('a free-form answer grows in place as it streams', async () => {

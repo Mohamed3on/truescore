@@ -303,7 +303,7 @@
 .lbx-summary-point[data-sentiment="loved"] .lbx-summary-mark { color: var(--ts-praise); }
 .lbx-summary-point[data-sentiment="disliked"] .lbx-summary-mark { color: var(--ts-complain); }
 .lbx-summary-point[data-sentiment="divided"] .lbx-summary-mark { color: var(--ts-mixed); }
-.lbx-summary-text strong { color: #cde; font-weight: 600; }
+.lbx-summary-text strong, .lbx-summary .ars-split-topic { color: #cde; font-weight: 600; }
 .lbx-summary-text em { color: #bcd; font-style: italic; }
 .lbx-summary-text a { color: #40bcf4; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .lbx-summary-text a:hover { text-decoration: underline; } }
