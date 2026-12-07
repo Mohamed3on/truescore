@@ -780,9 +780,9 @@ export const summarizeMatches = (cacheKey: string, opts: Pick<SummarizeWidgetOpt
 // What a book's or film's reviewers disagree on, as DIVIDED_RULE asks it of a
 // product's, each side a line Jev counts (withMediaReceipts). A one-line point
 // "for some" hid how many stood on each side and what the others said.
-const MEDIA_DIVIDED_RULE = `divided: the things reviewers disagree on, 2+ liking it and 2+ disliking it, the most-mentioned first, at most ${MAX_DIVIDED} — topic: the thing both sides speak of, in a few words and without the verdict ("The pacing", not "The slow pacing"); liked: in one short sentence, what those who like it say of it, as praise; disliked: what those who don't say of that same thing. A thing reviewers only praise or only fault isn't divided. An empty list if reviewers disagree on nothing.
+const MEDIA_DIVIDED_RULE = `divided: the things reviewers disagree on, 2+ liking it and 2+ disliking it, the most-mentioned first, at most ${MAX_DIVIDED} — topic: the thing both sides speak of, in a few words and without the verdict ("The pacing", not "The slow pacing"); liked: what those who like it say of the topic itself, as one short claim that names it ("The slow pace is absorbing"); disliked: the same for those who don't ("The slow pace is boring"). Each line is that one claim and nothing else — not what the topic leads to, or another thing reviewers like or fault ("…until the ending lands", "…earns the finale") — as every review saying any part of a line is counted for that side. A thing reviewers only praise or only fault isn't divided. An empty list if reviewers disagree on nothing.
 
-Each point takes one side only, never both ("drags for some, though most…"), and none is about a divided topic: everything said for or against one goes in its two lines.`;
+Each point takes one side only, never both ("drags for some, though most…"), and none is about a divided topic.`;
 
 // A book's or film's summary: a verdict, then the points the most reviewers
 // make, each loved or disliked, and the things they're divided on. A kind no
