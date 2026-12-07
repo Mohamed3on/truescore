@@ -274,13 +274,13 @@ test('a media summary, once checked, counts its points and the sides of a real s
     partials: [],
     whole: {
       verdict: 'Watch it',
-      divided: [{ topic: 'The pace', liked: 'Earns the ending', disliked: 'Drags' }, { topic: 'The tone', liked: 'Earned', disliked: 'Manipulative' }],
+      // Review 4 is cited on both sides of the pace: mixed, so on neither.
+      divided: [{ topic: 'The pace', liked: 'Earns the ending', likedBy: [1, 2, 3, 4], disliked: 'Drags', dislikedBy: [4, 5, 6] }, { topic: 'The tone', liked: 'Earned', likedBy: [1, 2, 3, 4], disliked: 'Manipulative', dislikedBy: [] }],
       points: [{ text: '**Lead** shines', sentiment: 'loved' }, { text: '**Score** grates', sentiment: 'disliked' }],
     },
   };
   // "Score" has one review, too few to count; "The tone" is 4 to 0: no split, its praise a point.
-  // Review 3 is mixed on the pace, so it counts for neither side.
-  const backed = new Map([['**Lead** shines', [0, 1, 2, 3, 4]], ['Earned', [0, 1, 2, 3]], ['Earns the ending', [0, 1, 2, 3]], ['Drags', [3, 4, 5]], ['**Score** grates', [0]]]);
+  const backed = new Map([['**Lead** shines', [0, 1, 2, 3, 4]], ['**Score** grates', [0]]]);
   jev.support = async (points) => points.map((p) => backed.get(p) ?? []);
 
   try {

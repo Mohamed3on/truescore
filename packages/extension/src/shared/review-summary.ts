@@ -85,11 +85,12 @@ type Rival = { name: string; aliases: string[]; why: string };
 // A divided topic as the model writes it, and, once its sides are checked, the
 // reviews on each. Read as far as it's written: one still streaming in has
 // no sides yet.
-type Divided = { topic: string; liked: string; disliked: string; pos?: Receipt; neg?: Receipt };
+type Divided = { topic: string; liked: string; disliked: string; likedBy?: number[]; dislikedBy?: number[]; pos?: Receipt; neg?: Receipt };
 
 const RECEIPT = z.object({ n: z.number(), quotes: z.array(z.string()) });
 const TEXT = z.catch(z.string(), '');
-const DIVIDED = z.catch(z.array(z.catch(z.object({ topic: TEXT, liked: TEXT, disliked: TEXT, pos: z.optional(RECEIPT), neg: z.optional(RECEIPT) }), { topic: '', liked: '', disliked: '' })), []);
+const CITED = z.optional(z.catch(z.array(z.number()), []));
+const DIVIDED = z.catch(z.array(z.catch(z.object({ topic: TEXT, liked: TEXT, disliked: TEXT, likedBy: CITED, dislikedBy: CITED, pos: z.optional(RECEIPT), neg: z.optional(RECEIPT) }), { topic: '', liked: '', disliked: '' })), []);
 
 const dividedOf = (summary: any): Divided[] => DIVIDED.parse(summary.divided).filter((t) => t.topic);
 
@@ -778,9 +779,11 @@ export const summarizeMatches = (cacheKey: string, opts: Pick<SummarizeWidgetOpt
   });
 
 // What a book's or film's reviewers disagree on, as DIVIDED_RULE asks it of a
-// product's, each side a line Jev counts (withMediaReceipts). A one-line point
-// "for some" hid how many stood on each side and what the others said.
-const MEDIA_DIVIDED_RULE = `divided: the things reviewers disagree on, 2+ liking it and 2+ disliking it, the most-mentioned first, at most ${MAX_DIVIDED} — topic: the thing both sides speak of, in a few words and without the verdict ("The pacing", not "The slow pacing"); liked: what those who like it say of the topic itself, as one short claim that names it ("The slow pace is absorbing"); disliked: the same for those who don't ("The slow pace is boring"). Each line is that one claim and nothing else — not what the topic leads to, or another thing reviewers like or fault ("…until the ending lands", "…earns the finale") — as every review saying any part of a line is counted for that side. A thing reviewers only praise or only fault isn't divided. An empty list if reviewers disagree on nothing.
+// product's. A one-line point "for some" hid how many stood on each side and
+// what the others said. Each side is counted by the reviews the model cites for
+// it (withMediaReceipts): Jev, asked whether a review makes a side's line, took
+// in reviews praising the grief for liking Hamnet's slow pace.
+const MEDIA_DIVIDED_RULE = `divided: the things reviewers disagree on, 2+ liking it and 2+ disliking it, the most-mentioned first, at most ${MAX_DIVIDED} — topic: the thing both sides speak of, in a few words and without the verdict ("The pacing", not "The slow pacing"); liked: what those who like it say of the topic itself, as one short claim that names it ("The slow pace is absorbing"); disliked: the same for those who don't ("The slow pace is boring"). Each line is that one claim and nothing else — not what the topic leads to, or another thing reviewers like or fault ("…until the ending lands", "…earns the finale"). likedBy and dislikedBy: the number (#) of every review that says that side's claim about the topic, and no other: not one praising or faulting something else, however near. A review on both sides is in neither. A thing reviewers only praise or only fault isn't divided. An empty list if reviewers disagree on nothing.
 
 Each point takes one side only, never both ("drags for some, though most…"), and none is about a divided topic.`;
 
@@ -797,7 +800,12 @@ export const MEDIA_SUMMARY_SCHEMA: JSONSchema7 = {
     verdict: { type: 'string', description: 'One sentence: how strongly reviewers recommend it, and to whom.' },
     divided: {
       type: 'array',
-      items: { type: 'object', properties: { topic: { type: 'string' }, liked: { type: 'string' }, disliked: { type: 'string' } }, required: ['topic', 'liked', 'disliked'], additionalProperties: false },
+      items: {
+        type: 'object',
+        properties: { topic: { type: 'string' }, liked: { type: 'string' }, likedBy: { type: 'array', items: { type: 'integer' } }, disliked: { type: 'string' }, dislikedBy: { type: 'array', items: { type: 'integer' } } },
+        required: ['topic', 'liked', 'likedBy', 'disliked', 'dislikedBy'],
+        additionalProperties: false,
+      },
     },
     points: {
       type: 'array',
@@ -823,23 +831,27 @@ const MEDIA_SENTIMENT = z.enum(['loved', 'disliked', 'divided']);
 
 type MediaPoint = { text: string; sentiment: string; receipt?: Receipt };
 
+// The reviews the model cites for a side of a divided topic (#n, from 1), less
+// any it cites for the other too; none unless 2+ are left.
+const citedFor = (reviews: string[], by: number[] = [], other: number[] = []): Receipt | undefined => {
+  const ids = [...new Set(by)].filter((n) => reviews[n - 1] && !other.includes(n));
+
+  return ids.length >= 2 ? { n: ids.length, quotes: ids.map((n) => reviews[n - 1]!) } : undefined;
+};
+
 // The media summary with its receipts, as withReceipts does a product's: each
-// point keeps how many reviews make it and which (one too few make stays, uncounted),
-// and a divided topic keeps its two counted sides where enough reviews take
-// each (isDivided); where they don't, each side stands as a point of its own.
-// Unchanged when Jev can't read them.
+// point keeps how many reviews make it and which by Jev's read (one too few make
+// stays, uncounted, as does every point when Jev can't read them), and a divided
+// topic keeps its sides, counted by the reviews cited for each, where enough
+// take each (isDivided); where they don't, each side stands as a point of its own.
 const withMediaReceipts = async (parsed: any, reviews: string[]) => {
   const texts = reviews.slice(0, RECEIPT_REVIEWS);
   const topics = dividedOf(parsed).filter((t) => t.liked && t.disliked).slice(0, MAX_DIVIDED);
   const points: MediaPoint[] = (Array.isArray(parsed.points) ? parsed.points : []).filter((p: any) => p?.text && MEDIA_SENTIMENT.safeParse(p.sentiment).success);
-  const sides = topics.flatMap((t) => [t.liked, t.disliked]);
-  const pairs = topics.map((_, i): [number, number] => [points.length + 2 * i, points.length + 2 * i + 1]);
-  const checked = await receiptsFor([...points.map((p) => p.text), ...sides], texts, [], { support: oneSided(readSupport, pairs), answers: readAnswers });
-
-  if (!checked) return parsed;
+  const checked = await receiptsFor(points.map((p) => p.text), texts, [], { support: readSupport, answers: readAnswers });
 
   const receiptOf = (i: number): Receipt | undefined => {
-    const r = checked.points[i];
+    const r = checked?.points[i];
 
     return r ? { n: r.support, quotes: r.quotes } : undefined;
   };
@@ -850,8 +862,8 @@ const withMediaReceipts = async (parsed: any, reviews: string[]) => {
   const kept = points.map((p, i): MediaPoint => backed(p, receiptOf(i))[0] ?? p);
   const divided: Divided[] = [];
 
-  topics.forEach((t, i) => {
-    const [pos, neg] = [receiptOf(points.length + 2 * i), receiptOf(points.length + 2 * i + 1)];
+  topics.forEach((t) => {
+    const [pos, neg] = [citedFor(reviews, t.likedBy, t.dislikedBy), citedFor(reviews, t.dislikedBy, t.likedBy)];
 
     if (pos && neg && isDivided(pos.n, neg.n)) divided.push({ ...t, pos, neg });
     else kept.push(...backed({ text: `**${t.topic}**: ${t.liked}`, sentiment: 'loved' }, pos), ...backed({ text: `**${t.topic}**: ${t.disliked}`, sentiment: 'disliked' }, neg));
@@ -1069,7 +1081,8 @@ export const buildMediaSummary = ({
       }));
 
       const prompt = `${isComputed(summaryPrompt) ? summaryPrompt(texts) : summaryPrompt}\n\n${MEDIA_DIVIDED_RULE}`;
-      const written = await llmSummarize(texts, prompt, MEDIA_SUMMARY_SCHEMA, drafts.push).finally(drafts.stop);
+      // Numbered, for the divided topics to cite (MEDIA_DIVIDED_RULE).
+      const written = await llmSummarize(texts.map((t, i) => `#${i + 1} ${t}`), prompt, MEDIA_SUMMARY_SCHEMA, drafts.push).finally(drafts.stop);
       draw(written);
       // Redrawn whole once checked: points drop or reorder, and the splits join.
       body.setAttribute('aria-busy', 'true');
