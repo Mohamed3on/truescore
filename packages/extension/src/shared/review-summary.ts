@@ -103,6 +103,26 @@ const naming = async ({ name, aliases }: Rival, reviews: string[], search?: Sear
   return (search && (await search(query, () => {}))?.texts) || reviews.filter((t) => names.some((n) => t.toLowerCase().includes(n.toLowerCase())));
 };
 
+// Jev reads each side of a divided topic on its own, so a mixed review ("hate
+// that it only peaks at the end… but goosebumps") made both. One taking both
+// sides is mixed, and counts for neither: `pairs` are each topic's liked and
+// disliked indices among the points read.
+const oneSided = (support: typeof readSupport, pairs: [number, number][]): typeof readSupport => async (points, texts) => {
+  const read = await support(points, texts);
+
+  if (!read) return read;
+  // A copy: the read is cached (kept).
+  const ids = [...read];
+
+  for (const [a, b] of pairs) {
+    const both = new Set(ids[a]!.filter((i) => ids[b]!.includes(i)));
+    ids[a] = ids[a]!.filter((i) => !both.has(i));
+    ids[b] = ids[b]!.filter((i) => !both.has(i));
+  }
+
+  return ids;
+};
+
 // The structured summary with its receipts (receiptsFor), read by Jev through
 // the server's endpoints: each praise and complaint keeps how many reviews make
 // it and which, one too few make is dropped before it's ever shown, and the
@@ -119,11 +139,14 @@ export const withReceipts = async (parsed: any, reviews: string[], search?: Sear
   const complaints: string[] = [...(parsed.complaints ?? []), ...topics.map((t) => t.disliked)];
   const points = [...praised, ...complaints];
   const rivals: Rival[] = (parsed.rivals ?? []).filter((r: Rival) => r?.name?.trim()).slice(0, MAX_RIVALS);
+  // Each divided topic's liked and disliked sides among the points.
+  const [ownPraise, ownComplaints] = [parsed.praised?.length ?? 0, parsed.complaints?.length ?? 0];
+  const pairs = topics.map((_, i): [number, number] => [ownPraise + i, praised.length + ownComplaints + i]);
   // Which reviews make each point, kept to read their stars.
   const reads: (number[][] | null)[] = [];
 
   const support = async (asked: string[], of: string[]) => {
-    const ids = await readSupport(asked, of);
+    const ids = await oneSided(readSupport, pairs)(asked, of);
     reads.push(ids);
 
     return ids;
@@ -810,7 +833,8 @@ const withMediaReceipts = async (parsed: any, reviews: string[]) => {
   const topics = dividedOf(parsed).filter((t) => t.liked && t.disliked).slice(0, MAX_DIVIDED);
   const points: MediaPoint[] = (Array.isArray(parsed.points) ? parsed.points : []).filter((p: any) => p?.text && MEDIA_SENTIMENT.safeParse(p.sentiment).success);
   const sides = topics.flatMap((t) => [t.liked, t.disliked]);
-  const checked = await receiptsFor([...points.map((p) => p.text), ...sides], texts, [], { support: readSupport, answers: readAnswers });
+  const pairs = topics.map((_, i): [number, number] => [points.length + 2 * i, points.length + 2 * i + 1]);
+  const checked = await receiptsFor([...points.map((p) => p.text), ...sides], texts, [], { support: oneSided(readSupport, pairs), answers: readAnswers });
 
   if (!checked) return parsed;
 

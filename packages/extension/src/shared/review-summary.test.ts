@@ -233,7 +233,7 @@ test('a summary shows as it is written, dim until checked, then drops and orders
 
 const mediaSummary = async (summaryCacheKey: string | null) => (await import('./review-summary')).buildMediaSummary({
   anchor: document.createElement('div').appendChild(document.createElement('div')), classPrefix: 'gr-summary', heading: 'Reader Reviews',
-  summaryPrompt: 'p', summaryCacheKey, summaryTtl: 60_000, initialButtonLabel: '✦ Summarize', fetchReviews: async () => ['r1', 'r2', 'r3', 'r4', 'r5'],
+  summaryPrompt: 'p', summaryCacheKey, summaryTtl: 60_000, initialButtonLabel: '✦ Summarize', fetchReviews: async () => ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'],
 });
 
 // The verdict, then each point as "its mark's label: its text".
@@ -279,8 +279,9 @@ test('a media summary, once checked, counts its points and the sides of a real s
     },
   };
   // "Score" has one review, too few to count; "The tone" is 4 to 0: no split, its praise a point.
-  const backed = new Map([['**Lead** shines', 5], ['Earned', 4], ['Earns the ending', 3], ['Drags', 2], ['**Score** grates', 1]]);
-  jev.support = async (points) => points.map((p) => [...Array(backed.get(p) ?? 0).keys()]);
+  // Review 3 is mixed on the pace, so it counts for neither side.
+  const backed = new Map([['**Lead** shines', [0, 1, 2, 3, 4]], ['Earned', [0, 1, 2, 3]], ['Earns the ending', [0, 1, 2, 3]], ['Drags', [3, 4, 5]], ['**Score** grates', [0]]]);
+  jev.support = async (points) => points.map((p) => backed.get(p) ?? []);
 
   try {
     const section = await mediaSummary(null);
