@@ -7,7 +7,7 @@ import { createThrottledFetcher } from '../shared/throttled-fetch';
 import { addCommas, el } from '../shared/utils';
 import { buildMediaSummary } from '../shared/review-summary';
 import { expectMount } from '../shared/breakage';
-import { buildSearchSection, orSearch, runSearch, searchWith } from '../shared/review-search';
+import { buildSearchSection, orSearch, quoteCards, runSearch, searchWith } from '../shared/review-search';
 import { shrunkAverage } from './goodreads-picks';
 import {
   goodreadsViewerCacheScope,
@@ -1646,6 +1646,8 @@ const getEmbeddedReviews = (): GrReview[] => {
  * ones (content that has aged, a consensus that turned) is visible to the model.
  * Deduped, contentless one-liners dropped.
  */
+const reviewText = (r: GrReview) => `[${r.date || 'undated'}${r.rating ? `, ${r.rating}★` : ''}] ${r.body}`;
+
 const collectReviewTexts = (reviews: GrReview[]): string[] => {
   const seen = new Set<string>();
   const texts: string[] = [];
@@ -1653,7 +1655,7 @@ const collectReviewTexts = (reviews: GrReview[]): string[] => {
   for (const r of reviews) {
     if (r.body.length < 20 || seen.has(r.body)) continue;
     seen.add(r.body);
-    texts.push(`[${r.date || 'undated'}${r.rating ? `, ${r.rating}★` : ''}] ${r.body}`);
+    texts.push(reviewText(r));
   }
 
   return texts;
@@ -1775,6 +1777,8 @@ const appendScore = async (bookTitle: Element) => {
     summaryTtl: CONFIG.SUMMARY_CACHE_MS,
     initialButtonLabel: '✦ Summarize reviews',
     fetchReviews: () => getReviews().then(collectReviewTexts),
+    // A receipt's quote is a text the model read (reviewText), shown as its review's card.
+    renderQuote: quoteCards(getReviews, reviewText, REVIEW_FIELDS, (r) => r.date),
     ask: { placeholder: 'Ask about this book…', questionPrompt: GR_QUESTION_PROMPT, qaCacheKey: currentId ? `gr_summary_${currentId}` : null },
     // With the endpoint, an Ask may Search every review; a row opens it in the search box.
     searchAsk: searchReviews ? {

@@ -172,9 +172,6 @@ export const withReceipts = async (parsed: any, reviews: string[], search?: Sear
 // quoteCards); null leaves it as the text.
 export type RenderQuote = (text: string) => HTMLElement | null | Promise<HTMLElement | null>;
 
-// A quote shown as its text: a book's or film's reviews have no card to draw.
-const noCard: RenderQuote = () => null;
-
 const receiptFor = (item: HTMLElement, { n, quotes }: Receipt, checkedOf: number | undefined, renderQuote: RenderQuote) =>
   receiptButton(item, n, quotes, renderQuote, checkedOf ? `Of the ${RECEIPT_REVIEWS} longest of ${checkedOf} reviews — show the ones that say this` : undefined);
 
@@ -865,6 +862,8 @@ interface MediaSummaryOpts {
   ask?: { placeholder: string; questionPrompt: string; qaCacheKey: string | null };
   // As on buildSummarizeWidget: lets the Ask Search every review first.
   searchAsk?: SearchAsk;
+  // A receipt quote as the site review card (quoteCards); its bare text without one.
+  renderQuote?: RenderQuote;
 }
 
 // Shared summary + Q&A panel for media-review sites (Goodreads books, Letterboxd
@@ -886,6 +885,7 @@ export const buildMediaSummary = ({
   initialButtonLabel,
   ask,
   searchAsk,
+  renderQuote = () => null,
 }: MediaSummaryOpts): HTMLElement => {
   const section = el('section', p);
   const head = el('div', `${p}-head`);
@@ -984,7 +984,7 @@ export const buildMediaSummary = ({
         const text = texts.get(i)!;
         writeMarkdown(text, String(point.text ?? '').trim(), renderMarkdownInline);
 
-        if (point.receipt && !text.querySelector('.ars-receipt')) text.appendChild(receiptFor(text, point.receipt, data.receiptsOf, noCard));
+        if (point.receipt && !text.querySelector('.ars-receipt')) text.appendChild(receiptFor(text, point.receipt, data.receiptsOf, renderQuote));
       });
 
       // A checked summary's divided topics (a streaming one's aren't drawn: one
@@ -999,7 +999,7 @@ export const buildMediaSummary = ({
           const li = list.appendChild(el('li', `${p}-point`));
           li.dataset.sentiment = 'divided';
           markOf(li, 'divided');
-          splitRow(li.appendChild(el('div', `${p}-text ars-split ts-media-split`)), t, data.receiptsOf, noCard);
+          splitRow(li.appendChild(el('div', `${p}-text ars-split ts-media-split`)), t, data.receiptsOf, renderQuote);
         }
       }
     };

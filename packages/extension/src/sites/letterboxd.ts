@@ -4,7 +4,7 @@ import { couldReach, rankPicks } from '../shared/better-picks';
 import { loadIgnored, saveIgnored } from '../shared/ignored-picks';
 import { adjust, ratioFromTally, TEN_POINT, THIN_SAMPLE, trendClass } from '../shared/recency';
 import { buildMediaSummary } from '../shared/review-summary';
-import { buildSearchSection } from '../shared/review-search';
+import { buildSearchSection, quoteCards } from '../shared/review-search';
 import { createThrottledFetcher } from '../shared/throttled-fetch';
 import { addCommas, el } from '../shared/utils';
 import { z } from 'zod';
@@ -1313,6 +1313,9 @@ async function run(histogram: Promise<number[]>) {
   // One fetch of the recent reviews, shared by the summary and the review search.
   let recentReviews: Promise<LbxReview[]> | undefined;
   const getRecentReviews = (slug: string) => (recentReviews ??= fetchRecentReviews(slug));
+  // A review as a card, in the search and in a summary point's receipts. Halves round
+  // up, so 4½★ and 5★ land on 5 (loved) and ½★ and 1★ on 1 (hated): TEN_POINT's cut.
+  const reviewFields = (r: LbxReview) => ({ rating: Math.round(r.rating / 2), body: r.text, meta: r.date });
 
   // AI summary of recent reviews sits between the synopsis and Similar Picks.
   const summaryAnchor = currentSlug
@@ -1325,6 +1328,7 @@ async function run(histogram: Promise<number[]>) {
         summaryTtl: CONFIG.SUMMARY_CACHE_MS,
         initialButtonLabel: '✦ Summarize recent reviews',
         fetchReviews: () => getRecentReviews(currentSlug).then((reviews) => reviews.map((r) => r.text)),
+        renderQuote: quoteCards(() => getRecentReviews(currentSlug), (r) => r.text, reviewFields, (r) => r.date),
         // No searchAsk: the Ask already reads every review the page fetched.
         ask: { placeholder: 'Ask about this film…', questionPrompt: QUESTION_PROMPT, qaCacheKey: `lbx_summary_${currentSlug}` },
       })
@@ -1341,9 +1345,7 @@ async function run(histogram: Promise<number[]>) {
         if (reviews.length < 5) return;
         summaryAnchor.appendChild(buildSearchSection({
           reviews,
-          // Halves round up, so 4½★ and 5★ land on 5 (loved) and ½★ and 1★ on 1
-          // (hated): TEN_POINT's cut.
-          fields: (r) => ({ rating: Math.round(r.rating / 2), body: r.text, meta: r.date }),
+          fields: reviewFields,
           toText: (r) => r.text,
           summaryPrompt: SEARCH_SUMMARY_PROMPT,
           exampleQuery: 'ending OR score',
