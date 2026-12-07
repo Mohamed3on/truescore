@@ -804,7 +804,7 @@ const MEDIA_SENTIMENT = z.enum(['loved', 'disliked', 'divided']);
 type MediaPoint = { text: string; sentiment: string; receipt?: Receipt };
 
 // The media summary with its receipts, as withReceipts does a product's: each
-// point keeps how many reviews make it and which, one too few make is dropped,
+// point keeps how many reviews make it and which (one too few make stays, uncounted),
 // and a divided topic keeps its two counted sides where enough reviews take
 // each (isDivided); where they don't, each side stands as a point of its own.
 // Unchanged when Jev can't read them.
@@ -824,7 +824,9 @@ const withMediaReceipts = async (parsed: any, reviews: string[]) => {
   };
 
   const backed = (p: MediaPoint, receipt: Receipt | undefined): MediaPoint[] => (receipt ? [{ ...p, receipt }] : []);
-  const kept = points.flatMap((p, i) => backed(p, receiptOf(i)));
+  // A point Jev finds in too few reviews stays, uncounted: on one-line film
+  // reviews its read missed most points 2–5 reviewers made (probed 2026-10-16).
+  const kept = points.map((p, i): MediaPoint => backed(p, receiptOf(i))[0] ?? p);
   const divided: Divided[] = [];
 
   topics.forEach((t, i) => {
@@ -834,8 +836,8 @@ const withMediaReceipts = async (parsed: any, reviews: string[]) => {
     else kept.push(...backed({ text: `**${t.topic}**: ${t.liked}`, sentiment: 'loved' }, pos), ...backed({ text: `**${t.topic}**: ${t.disliked}`, sentiment: 'disliked' }, neg));
   });
 
-  // Most-backed first, so the kind the most reviews make leads too.
-  const withChecks: any = { ...parsed, points: kept.sort((a, b) => b.receipt!.n - a.receipt!.n), divided };
+  // Most-backed first, so the kind the most reviews make leads too; uncounted last.
+  const withChecks: any = { ...parsed, points: kept.sort((a, b) => (b.receipt?.n ?? 0) - (a.receipt?.n ?? 0)), divided };
 
   if (reviews.length > texts.length) withChecks.receiptsOf = reviews.length;
 

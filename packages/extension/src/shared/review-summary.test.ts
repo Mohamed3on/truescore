@@ -269,7 +269,7 @@ test('a cached media summary shows on mount, and one cached in an older shape wa
   expect(mediaDraft(await mounted('media-summary-test-old'))).toBe('');
 });
 
-test('a media summary, once checked, drops points too few reviews make and counts the sides of a real split', async () => {
+test('a media summary, once checked, counts its points and the sides of a real split', async () => {
   stream = {
     partials: [],
     whole: {
@@ -278,7 +278,7 @@ test('a media summary, once checked, drops points too few reviews make and count
       points: [{ text: '**Lead** shines', sentiment: 'loved' }, { text: '**Score** grates', sentiment: 'disliked' }],
     },
   };
-  // "Score" has one review, too few; "The tone" is 4 to 0: no split, its praise a point.
+  // "Score" has one review, too few to count; "The tone" is 4 to 0: no split, its praise a point.
   const backed = new Map([['**Lead** shines', 5], ['Earned', 4], ['Earns the ending', 3], ['Drags', 2], ['**Score** grates', 1]]);
   jev.support = async (points) => points.map((p) => [...Array(backed.get(p) ?? 0).keys()]);
 
@@ -287,7 +287,7 @@ test('a media summary, once checked, drops points too few reviews make and count
     elementAt(section, '.gr-summary-btn', HTMLButtonElement).click();
     await new Promise((r) => setTimeout(r, 30));
 
-    expect(mediaDraft(section)).toBe('Watch it | Loved: Lead shines5 reviews | Loved: The tone: Earned4 reviews | Divided: The pace60% like it▲3▼2▲Earns the ending▼Drags');
+    expect(mediaDraft(section)).toBe('Watch it | Loved: Lead shines5 reviews | Loved: The tone: Earned4 reviews | Didn’t enjoy: Score grates | Divided: The pace60% like it▲3▼2▲Earns the ending▼Drags');
   } finally {
     stream = undefined;
     jev.support = undefined;
