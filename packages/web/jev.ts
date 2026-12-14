@@ -265,12 +265,14 @@ export const askedAboutFor = (thread: string, options: string[]): Promise<boolea
 
 // Whether each Option is one the answers put in their own words rather than
 // name (web/tally.ts): "make them at home" is, and its answers ("they're so
-// easy to make", a recipe link) are found by asking, not by its name.
-const DESCRIBED_QUESTION = 'Is `option` a way of doing it, or another thing people describe in their own words, rather than a thing with a name of its own, like a product, a place, a store, a person or a technique?';
+// easy to make", a recipe link) are found by asking, not by its name. Each
+// comes with a comment naming it, if any: a name that's also a word ("Superior",
+// a bike maker) read bare is taken for a description.
+const DESCRIBED_QUESTION = 'Is `option` a way of doing it, or another thing people describe in their own words, rather than a thing with a name of its own, like a product, a place, a store, a person or a technique? `mention` is a comment from the thread that names it.';
 
-export const describedFor = (thread: string, options: string[]): Promise<boolean[] | null> =>
+export const describedFor = (thread: string, options: string[], mentions: string[]): Promise<boolean[] | null> =>
   judge('described', `${thread}\u0000${Bun.hash(DESCRIBED_QUESTION).toString(36)}`, { thread }, options,
-    (option) => noul({ question: DESCRIBED_QUESTION, option }), yesNo)
+    (option, i) => noul({ question: DESCRIBED_QUESTION, option, mention: clip(mentions[i] || 'No comment names it.') }), yesNo)
     .then((says) => says && says.map((v) => v === '1'));
 
 // Whether each comment speaks, in any words, of an Option the answers

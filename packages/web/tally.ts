@@ -488,8 +488,11 @@ async function askedOf(question: string, post: string, o: ThreadOption): Promise
 // link), which a search for its names misses: Jev says whether it's one, then
 // which comments speak of it. None when Jev can't say.
 async function pickedOf(thread: Thread, question: string, o: ThreadOption): Promise<ReadonlySet<string>> {
-  if (!(await describedFor(question, [describeOption(o)]))?.[0]) return new Set();
   const counted = thread.comments.filter(countsInTally);
+  const names = sayer(needles(namesOf(o)));
+  const mention = counted.find((c) => names(words(c.body)))?.body ?? '';
+
+  if (!(await describedFor(question, [describeOption(o)], [mention]))?.[0]) return new Set();
   const says = await putsForwardFor(question, o.name, describeOption(o), counted.map((c) => c.body));
 
   return new Set(says ? counted.filter((_, i) => says[i]).map((c) => c.id) : []);
