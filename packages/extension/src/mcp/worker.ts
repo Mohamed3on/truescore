@@ -124,10 +124,11 @@ listen('message', ({ data }: MessageEvent<Op>) => {
   queue = queue.then(async () => {
     try {
       if (data.op === 'sites') return send({ id: data.id, result: SITES.map((s) => s.name) });
-      const url = new URL(data.url ?? '');
-      const site = siteFor(url);
+      const asked = new URL(data.url ?? '');
+      const found = siteFor(asked);
 
-      if (!site) throw new Error(`TrueScore doesn't read ${url.host} on the server. Sites it reads: ${SITES.map((s) => s.name).join(', ')}`);
+      if (!found) throw new Error(`TrueScore doesn't read ${asked.host} on the server. Sites it reads: ${SITES.map((s) => s.name).join(', ')}`);
+      const { site, url } = found;
 
       if (data.op === 'search') return send({ id: data.id, result: await searchRead(site, url, data.query ?? '') });
       const read = data.op === 'list' ? site.list : site.item;
