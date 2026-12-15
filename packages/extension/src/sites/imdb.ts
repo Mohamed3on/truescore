@@ -1,6 +1,7 @@
 import { cacheGet, cacheSet } from '../shared/cache';
 import { setupScoreGrid } from '../shared/score-grid';
-import { addCommas, el, npsColor, npsStats } from '../shared/utils';
+import { scoreOf, similarPicks, type Score } from '../shared/imdb';
+import { addCommas, el, npsColor } from '../shared/utils';
 
 // The "More like this" strip as the page renders it, from its Next.js data. The
 // API's own list for a title differs (a signed-in page gets a filtered strip),
@@ -63,15 +64,6 @@ const histograms = async (ids: string[]): Promise<Record<string, number[]>> => {
   return found;
 };
 
-// 9★ and 10★ against 1★ and 2★, over every rating. Null with none.
-const scoreOf = (histogram: number[] | undefined) => {
-  const total = histogram?.reduce((sum, c) => sum + c, 0) ?? 0;
-
-  return total ? { ...npsStats(histogram![8] + histogram![9], histogram![0] + histogram![1], total), total } : null;
-};
-
-type Score = NonNullable<ReturnType<typeof scoreOf>>;
-
 const scoreText = ({ score, nps }: Score) => `${addCommas(score)} (${Math.round(nps)}%)`;
 
 const idOf = (card: Element) =>
@@ -90,24 +82,11 @@ const scores: Promise<Record<string, Score | null>> = id
       .then((all) => Object.fromEntries(Object.entries(all).map(([tt, h]) => [tt, scoreOf(h)])))
   : Promise.resolve({});
 
-// --- similar picks -----------------------------------------------------------
-// Is there something similar that scores as well? A pick has to match this
-// title on both the Score and its ratio, each with the slack a few hundred
-// ratings can't resolve: the Score may trail by SCORE_SLACK of this one's, the
-// ratio by RATIO_SLACK points. Best Score first.
-const SCORE_SLACK = 0.05;
-const RATIO_SLACK = 2;
+// --- similar picks (shared/imdb's similarPicks) ------------------------------
 const posterThumb = (url: string) => url.replace(/_V1_[^.]*\./, '_V1_QL75_UX56_.');
 
 const renderSimilar = (current: Score, all: Record<string, Score | null>, anchor: Element) => {
-  const picks = similar
-    .flatMap((s) => {
-      const score = all[s.id];
-
-      return score ? [{ ...s, ...score }] : [];
-    })
-    .filter((s) => s.score >= current.score - Math.abs(current.score) * SCORE_SLACK && s.nps >= current.nps - RATIO_SLACK)
-    .sort((a, b) => b.score - a.score);
+  const picks = similarPicks(current, similar, all);
 
   const panel = el('div', 'ts-similar');
 

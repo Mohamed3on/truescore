@@ -2,6 +2,7 @@
 import { TRUESCORE_API_BASE } from './shared/api-base';
 import { CACHE_ENTRY, SCORE_CACHE_PREFIX } from './shared/cache-keys';
 import { createThrottledFetcher } from './shared/throttled-fetch';
+import { histogramCounts, IMDB_BREAKDOWN } from './shared/imdb';
 import { SERVER_SCORE_PORT, type ServerScoreMessage } from './shared/gmaps-bridge-protocol';
 import { getProviderChoice, getReasoningEffort, getTruescorePassword } from './shared/config';
 import { TALLY_PORT, type TallyAsk } from './shared/tally';
@@ -99,11 +100,7 @@ const imdbFetch = createThrottledFetcher(10);
 // doesn't read as a title is left out like it.
 const IMDB_TITLE = z.object({
   id: z.string(),
-  aggregateRatingsBreakdown: z.nullish(z.object({
-    histogram: z.nullish(z.object({
-      histogramValues: z.nullish(z.array(z.object({ rating: z.number(), voteCount: z.nullish(z.number()) }))),
-    })),
-  })),
+  aggregateRatingsBreakdown: IMDB_BREAKDOWN,
 });
 
 const IMDB_TITLES = z.object({ data: z.object({ titles: z.array(z.catch(z.nullable(IMDB_TITLE), null)) }) });
@@ -126,14 +123,7 @@ const imdbHistograms = async (ids: string[]): Promise<Record<string, number[]> |
     const histograms: Record<string, number[]> = {};
 
     for (const title of answer.data.data.titles) {
-      if (!title) continue;
-      const counts: number[] = Array(10).fill(0);
-
-      for (const { rating, voteCount } of title.aggregateRatingsBreakdown?.histogram?.histogramValues ?? []) {
-        if (rating >= 1 && rating <= 10) counts[rating - 1] = voteCount || 0;
-      }
-
-      histograms[title.id] = counts;
+      if (title) histograms[title.id] = histogramCounts(title.aggregateRatingsBreakdown);
     }
 
     return histograms;
