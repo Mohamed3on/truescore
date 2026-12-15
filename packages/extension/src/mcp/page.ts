@@ -19,7 +19,8 @@ export const loadPage = async (url: string) => {
   (globalThis as typeof globalThis & { happyDOM: HappyDomApi }).happyDOM.setURL(res.url || url);
   const root = document.documentElement;
 
-  for (const { name } of [...root.attributes]) root.removeAttribute(name);
+  // A copy: removing attributes changes the live list.
+  for (const { name } of Array.from(root.attributes)) root.removeAttribute(name);
 
   for (const { name, value } of parsed.documentElement.attributes) root.setAttribute(name, value);
   root.replaceChildren(document.importNode(parsed.head, true), document.importNode(parsed.body, true));

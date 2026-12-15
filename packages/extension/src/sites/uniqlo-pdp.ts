@@ -1,29 +1,17 @@
-import { addCommas, el, npsColor, npsStats } from '../shared/utils';
-import { cacheGet, cacheSet } from '../shared/cache';
+import { addCommas, el, npsColor } from '../shared/utils';
 import { setupSpaInjector } from '../shared/spa-injector';
-import { renderVariationCard, type VarDim } from '../shared/variation-table';
+import { renderVariationCard } from '../shared/variation-table';
+import { fetchReviewData, fitLabel, getLocale, getScore, variationDims } from '../shared/uniqlo';
 import { buildSummarizeWidget, PRODUCT_SUMMARY_PROMPT } from '../shared/review-summary';
 import { quoteCards } from '../shared/review-search';
 import { appendStat, buildRecentGauge, createIslandShell } from '../shared/score-island';
 import { adjust, isSample, recentRatio } from '../shared/recency';
-import { z } from 'zod';
 
 // Uniqlo reviews are overwhelmingly about fit, fabric, and sizing, so nudge those
 // to the front as actionable buying tips rather than leaving them buried.
 const UNIQLO_SUMMARY_PROMPT = `${PRODUCT_SUMMARY_PROMPT}
 
 This is a clothing item. Treat fit and sizing as first-class: when reviewers agree on how it runs, give the concrete tip (e.g. "Runs small — size up if you're between sizes"). Reviews are prefixed with the size the reviewer bought when known — anchor sizing advice to those sizes (e.g. "M felt tight across the chest; L fit true"). Fold any care or styling tips reviewers mention (shrinkage, sheerness, layering, ironing) into the conclusion.`;
-
-const CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
-const MAX_PAGES = 4; // 25 reviews/page — 100 reviews is plenty for the variation breakdown
-
-const getLocale = () => {
-  const parts = location.pathname.split('/').filter(Boolean);
-
-  if (parts.length < 2) return null;
-
-  return { country: parts[0], lang: parts[1] };
-};
 
 const extractProductId = () => {
   const match = location.pathname.match(/\/products\/([^/]+)/);
@@ -38,69 +26,6 @@ const extractProductId = () => {
 // has hydrated, letting the injector's mutation retry place it a beat later.
 const findBuyBoxRating = (): Element | null =>
   document.querySelector('main h1')?.closest('.fr-ec-layout')?.querySelector('[data-testid="ITORating"]') ?? null;
-
-// One round-trip: fetch all MAX_PAGES in parallel (the API caps `limit` at 25, so 4 pages =
-// 100 reviews). Page 0's response also carries the aggregate `rating`. Reviews are deduped by
-// id in case the API clamps an out-of-range offset. Cached a week, so it's paid ~once per product.
-const fetchReviewData = async (country: string, lang: string, productId: string) => {
-  const cacheKey = `nps_uniqlo_v3_${productId}`;
-  const cached = await cacheGet(cacheKey, CACHE_TTL);
-
-  if (cached) return cached;
-
-  const headers = { 'x-fr-clientid': `uq.${country}.web-spa` };
-
-  const page = (offset: number) =>
-    fetch(
-      `https://www.uniqlo.com/${country}/api/commerce/v5/${lang}/products/${productId}/reviews?limit=25&offset=${offset}&sort=submission_time&httpFailure=true`,
-      { headers }
-    )
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
-
-  const pages = await Promise.all(Array.from({ length: MAX_PAGES }, (_, i) => page(i * 25)));
-  const rating = pages[0]?.result?.rating ?? null;
-
-  if (!rating) return null;
-
-  const reviews: any[] = [];
-  const seen = new Set<unknown>();
-
-  for (const p of pages) {
-    for (const rv of p?.result?.reviews ?? []) {
-      const id = rv.reviewId ?? rv.bvId ?? `${rv.name}-${rv.createDate}`;
-
-      if (seen.has(id)) continue;
-      seen.add(id);
-      // Kept: the variation-breakdown fields plus the review prose the LLM summary needs.
-      reviews.push({
-        purchasedSize: rv.purchasedSize,
-        purchasedColorName: rv.purchasedColorName,
-        rate: rv.rate,
-        fit: rv.fit,
-        title: rv.title,
-        comment: rv.comment,
-      });
-    }
-  }
-
-  const data = { rating, reviews };
-  cacheSet(cacheKey, data);
-
-  return data;
-};
-
-const getScore = (rating: any) => {
-  const rc = rating?.rateCount;
-
-  if (!rc) return null;
-  const { one = 0, two = 0, three = 0, four = 0, five = 0 } = rc;
-  const total = one + two + three + four + five;
-
-  if (total === 0) return null;
-
-  return { ...npsStats(five, one, total), total };
-};
 
 const appendScore = (ratingEl: Element, { score, nps }: { score: number; nps: number }) => {
   const parent = ratingEl.parentElement;
@@ -117,85 +42,10 @@ const appendScore = (ratingEl: Element, { score, nps }: { score: number; nps: nu
 
 // === Variation breakdown (best-performing size / colour, tab through) ===
 
-// Match the page score: 5★ → +1, 1★ → −1, everything else neutral.
-const polarity = (rate: number) => (rate >= 5 ? 1 : rate <= 1 ? -1 : 0);
-
-// Reviews syndicate across locales, so the same colour shows localized names
-// ("56 OLIVGRÜN" / "56 VERT OLIVE"). They share a numeric code prefix — merge on it.
-const colorCode = (name: string) => {
-  const t = (name || '').trim();
-
-  return t.match(/^\d+/)?.[0] || t;
-};
-
-const fitText = (fit: number) => (fit < 2.4 ? 'runs small' : fit > 3.6 ? 'runs large' : 'true to size');
-
-interface DimStat { label: string; net: number; n: number; fit: number | null; reviews: any[]; }
-
-// A review's fit rating; reviewers who skipped it count toward the row but not its fit.
-const ReviewFit = z.number();
-
-const aggregate = (
-  reviews: any[],
-  keyFn: (r: any) => string,
-  labelFn: (r: any) => string
-): DimStat[] => {
-  const groups = new Map<string, { net: number; n: number; fitSum: number; fitN: number; labels: Map<string, number>; reviews: any[] }>();
-
-  for (const r of reviews) {
-    const key = keyFn(r);
-
-    if (!key) continue;
-    let g = groups.get(key);
-
-    if (!g) groups.set(key, (g = { net: 0, n: 0, fitSum: 0, fitN: 0, labels: new Map(), reviews: [] }));
-    g.net += polarity(r.rate);
-    g.n++;
-    g.reviews.push(r);
-
-    const fit = ReviewFit.safeParse(r.fit);
-
-    if (fit.success) { g.fitSum += fit.data; g.fitN++; }
-
-    const lbl = (labelFn(r) || '').trim();
-
-    if (lbl) g.labels.set(lbl, (g.labels.get(lbl) ?? 0) + 1);
-  }
-
-  return [...groups.entries()]
-    .map(([key, g]) => ({
-      // Most-frequent full colour name (e.g. "30 NATURAL"); fall back to the code if unnamed.
-      label: [...g.labels.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || key,
-      net: g.net,
-      n: g.n,
-      fit: g.fitN ? g.fitSum / g.fitN : null,
-      reviews: g.reviews,
-    }))
-    .sort((a, b) => b.net - a.net || b.n - a.n);
-};
-
 const buildVariations = (productId: string, reviews: any[]): HTMLElement | null => {
-  if (!reviews?.length) return null;
+  const varDims = variationDims(reviews);
 
-  // Colour leads: side-by-side doesn't fit (the product column is a fixed 376px),
-  // so the more browsable dimension gets the default tab.
-  const dims = [
-    { label: 'Colour', rows: aggregate(reviews, (r) => colorCode(r.purchasedColorName), (r) => r.purchasedColorName) },
-    { label: 'Size', rows: aggregate(reviews, (r) => r.purchasedSize, (r) => r.purchasedSize) },
-  ].filter((d) => d.rows.length >= 2);
-
-  if (!dims.length) return null;
-
-  const varDims: VarDim<any>[] = dims.map((d) => ({
-    label: d.label,
-    rows: d.rows.map((r) => ({
-      label: r.label,
-      score: r.net,
-      n: r.n,
-      meta: `${r.n} review${r.n === 1 ? '' : 's'}` + (r.fit != null && r.n >= 3 ? ` · ${fitText(r.fit)}` : ''),
-      reviews: r.reviews,
-    })),
-  }));
+  if (!varDims.length) return null;
 
   return renderVariationCard(varDims, { summarize: { key: `uniqlo-summary-${productId}`, text: reviewText, card: reviewCard, summaryPrompt: UNIQLO_SUMMARY_PROMPT } });
 };
@@ -234,11 +84,9 @@ const renderInsights = (productId: string, ratingEl: Element, rating: any, revie
   }
 
   if (rating.fit != null) {
-    const fitLabels = ['Too small', 'Slightly small', 'True to size', 'Slightly large', 'Too large'];
-    const idx = Math.min(4, Math.max(0, Math.round(rating.fit) - 1));
     const fitHue = Math.min(120, Math.max(0, (1 - Math.abs(rating.fit - 3) / 2) * 120));
     html += `<div style="margin-top:8px;font-size:13px">
-      Fit: <strong style="color:hsl(${fitHue},70%,35%)">${fitLabels[idx]}</strong>
+      Fit: <strong style="color:hsl(${fitHue},70%,35%)">${fitLabel(rating.fit)}</strong>
       <span style="color:#888;font-size:11px">(${rating.fit.toFixed(1)}/5)</span>
     </div>`;
   }

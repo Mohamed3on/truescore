@@ -6,6 +6,7 @@
 
 import { npsStats } from './utils';
 import { cacheGetMaybe, cacheSet, cacheSetMaybe } from './cache';
+import { tallyVariationDims } from './variation-table';
 
 const ENDPOINT = 'https://feedback.aliexpress.com/pc/searchEvaluation.do';
 
@@ -175,4 +176,15 @@ export const parseVariations = (skuInfos: string[]): [string, string][][] => {
           return [name, next ? chunk.slice(0, chunk.length - next.length).trim() : chunk];
         })
   );
+};
+
+// AliExpress names each review's variation as one flat string aligned to the
+// review order, so its dimensions tally by index.
+export const variationDims = (reviews: AliReview[]) => {
+  const variations = parseVariations(reviews.map((r) => r.skuInfo));
+
+  return tallyVariationDims(reviews, {
+    variationsOf: (_r, i) => variations[i],
+    ratingOf: (r) => r.rating,
+  });
 };

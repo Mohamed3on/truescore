@@ -2,8 +2,8 @@ import { SAMPLE_MAX } from '../shared/review-summary';
 import { buildReviewPanel } from '../shared/review-panel';
 import { createIslandShell } from '../shared/score-island';
 import { renderScoreBadge } from '../shared/score-grid';
-import { renderVariationCard, tallyVariationDims } from '../shared/variation-table';
-import { fetchReviews, pageProductId, productScore, type PrintfulReview } from '../shared/printful';
+import { renderVariationCard } from '../shared/variation-table';
+import { fetchReviews, pageProductId, productScore, variationDims, type PrintfulReview } from '../shared/printful';
 import { expectMount } from '../shared/breakage';
 
 const text = (r: PrintfulReview) => r.body;
@@ -33,12 +33,8 @@ const card = (r: PrintfulReview) => ({ rating: r.rating, body: r.body, meta: r.d
     exampleQuery: 'fit OR print',
   });
 
-  // Each review names the colour and size bought.
   reviews.all.then((all) => {
-    const dims = tallyVariationDims(all, {
-      variationsOf: (r) => [['Color', r.color], ['Size', r.size]],
-      ratingOf: (r) => r.rating,
-    });
+    const dims = variationDims(all);
 
     if (!dims.length) return;
     const variations = renderVariationCard(dims, { animate: true, summarize: { key: `printful-summary-${productId}`, text, card } });

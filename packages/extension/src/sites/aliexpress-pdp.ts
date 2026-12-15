@@ -1,11 +1,11 @@
 import { cacheGet, cacheSet } from '../shared/cache';
 import { createThrottledFetcher } from '../shared/throttled-fetch';
-import { renderVariationCard, tallyVariationDims } from '../shared/variation-table';
+import { renderVariationCard } from '../shared/variation-table';
 import { createIslandShell, buildGauge } from '../shared/score-island';
 import { setupSpaInjector } from '../shared/spa-injector';
 import { buildSummarizeWidget, PRODUCT_SUMMARY_PROMPT } from '../shared/review-summary';
 import { quoteCards } from '../shared/review-search';
-import { cachedItemScore, fetchEvaluation, parseVariations, productId, type AliReview, type Evaluation } from '../shared/aliexpress';
+import { cachedItemScore, fetchEvaluation, productId, variationDims, type AliReview, type Evaluation } from '../shared/aliexpress';
 
 const EVAL_TTL = 7 * 24 * 60 * 60 * 1000;
 
@@ -25,17 +25,6 @@ const evaluationFor = async (id: string): Promise<Evaluation> => {
   if (data.score || data.reviews.length) cacheSet(key, data);
 
   return data;
-};
-
-// AliExpress names each review's variation as one flat string aligned to the
-// review order, so its dimensions tally by index.
-const buildDims = (reviews: AliReview[]) => {
-  const variations = parseVariations(reviews.map((r) => r.skuInfo));
-
-  return tallyVariationDims(reviews, {
-    variationsOf: (_r, i) => variations[i],
-    ratingOf: (r) => r.rating,
-  });
 };
 
 // Directly under AliExpress's own star average, where the number it corrects is
@@ -64,7 +53,7 @@ const buildIsland = async (id: string): Promise<HTMLElement | null> => {
   if (score) wrapper.append(...buildGauge(score));
 
   const fillReviews = ({ reviews }: Evaluation) => {
-    const dims = buildDims(reviews);
+    const dims = variationDims(reviews);
     const text = (r: AliReview) => r.text;
     const card = (r: AliReview) => ({ rating: r.rating, body: r.text, meta: r.skuInfo });
 

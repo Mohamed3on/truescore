@@ -3,6 +3,7 @@ import { createThrottledFetcher } from './throttled-fetch';
 import { SAMPLE_MAX } from './review-summary';
 import { RECENT_REVIEWS } from './recency';
 import { npsStats } from './utils';
+import { tallyVariationDims } from './variation-table';
 
 // Printful's catalog serves a product's reviews from its own RPC, behind the
 // page's Yii CSRF token: filtered by stars, newest first, at most 50 a page.
@@ -22,8 +23,9 @@ const COUNTS_TTL = 7 * 24 * 60 * 60 * 1000;
 const REVIEWS_TTL = 7 * 24 * 60 * 60 * 1000;
 const PAGE = 50;
 
-// A category page asks for every card at once.
-const throttled = createThrottledFetcher(6);
+// A category page asks for every card at once. Each call reads the global fetch
+// afresh, so the MCP worker can send the page's session cookie the CSRF token is bound to.
+const throttled = createThrottledFetcher(6, (url, init) => fetch(url, init));
 
 interface RpcItem { overallRating: number; review: string | null; createdAt: number; variantInfo?: { color?: string; size?: string } }
 
@@ -118,3 +120,9 @@ export const fetchReviews = (productId: string, total: number) => {
 
   return { recent, all };
 };
+
+// Each review names the colour and size bought.
+export const variationDims = (reviews: PrintfulReview[]) => tallyVariationDims(reviews, {
+  variationsOf: (r) => [['Color', r.color], ['Size', r.size]],
+  ratingOf: (r) => r.rating,
+});

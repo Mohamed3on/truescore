@@ -18,10 +18,10 @@ GlobalRegistrator.register({
   settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true, disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
 });
 
-// Hosts that challenge the server's datacenter IP (Booking's AWS WAF) go through
+// Hosts that challenge the server's datacenter IP (Booking's AWS WAF, IKEA's Cloudflare) go through
 // the residential proxy the server hands this worker, when it has one.
 const PROXY = process.env.TRUESCORE_MCP_PROXY || undefined;
-const PROXIED = /(^|\.)booking\.com$/;
+const PROXIED = /(^|\.)(booking|ikea)\.com$/;
 
 // A content script's fetch: relative URLs resolve against the page, and a
 // request's referrer goes out as the Referer and Origin the browser would send.
