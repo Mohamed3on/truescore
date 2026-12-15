@@ -18,6 +18,11 @@ GlobalRegistrator.register({
   settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true, disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
 });
 
+// Hosts that challenge the server's datacenter IP (Booking's AWS WAF) go through
+// the residential proxy the server hands this worker, when it has one.
+const PROXY = process.env.TRUESCORE_MCP_PROXY || undefined;
+const PROXIED = /(^|\.)booking\.com$/;
+
 // A content script's fetch: relative URLs resolve against the page, and a
 // request's referrer goes out as the Referer and Origin the browser would send.
 const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -25,6 +30,9 @@ const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
   const headers = new Headers(init.headers);
 
   if (!headers.has('user-agent')) headers.set('user-agent', BROWSER_UA);
+
+  // As an English-speaking browser: sites localize by IP otherwise.
+  if (!headers.has('accept-language')) headers.set('accept-language', 'en-US,en;q=0.9');
   const referrer = init.referrer || (url.startsWith(location.origin) ? location.href : '');
 
   if (referrer && !headers.has('referer')) {
@@ -33,7 +41,12 @@ const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (!url.startsWith(new URL(referrer).origin)) headers.set('origin', new URL(referrer).origin);
   }
 
-  return nativeFetch(url, { ...init, headers, referrer: undefined, signal: init.signal ?? AbortSignal.timeout(30_000) });
+  const proxy = PROXY && PROXIED.test(new URL(url).hostname) ? PROXY : undefined;
+
+  // Bun's fetch takes a proxy (this package's types are the browser's).
+  const bunInit: RequestInit & { proxy?: string } = { ...init, headers, referrer: undefined, proxy, signal: init.signal ?? AbortSignal.timeout(30_000) };
+
+  return nativeFetch(url, bunInit);
 };
 
 const local = new Map<string, Parameters<typeof structuredClone>[0]>();

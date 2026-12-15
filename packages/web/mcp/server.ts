@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
+import { PROXY_URL } from '../browser';
 import { isMapsUrl, mapsItem, mapsSearch, mapsTopics } from './maps';
 import { mcpAuthed, unauthorized } from './oauth';
 import type { McpItem, McpList, McpSearch } from '../../extension/src/mcp/types';
@@ -24,7 +25,9 @@ interface SitesWorker { post: <O extends Op>(op: O, url?: string, query?: string
 let worker: SitesWorker | null = null;
 
 const sitesWorker = (): SitesWorker => worker ??= (() => {
-  const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href);
+  // The residential proxy, for the hosts that challenge this server's IP (see the worker).
+  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '' };
+  const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href, { env });
   const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
   let next = 0;
 
