@@ -23,9 +23,43 @@ GlobalRegistrator.register({
 const PROXY = process.env.TRUESCORE_MCP_PROXY || undefined;
 const PROXIED = /(^|\.)(booking|ikea)\.com$/;
 
+// Hosts that refuse a datacenter IP or a script's TLS handshake go first through the home
+// relay (packages/web/deploy/home-relay.py), a home machine on the server's tailnet that
+// fetches as Chrome. While it's unreachable they fall back to the proxy, or go direct.
+const RELAY = process.env.TRUESCORE_HOME_RELAY || undefined;
+const RELAY_KEY = process.env.TRUESCORE_HOME_RELAY_KEY ?? '';
+const RELAYED = /(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com|mediamarkt\.[a-z.]+|saturn\.de|decathlon\.mt)$/;
+let relayCheckedAt = 0;
+let relayUp = false;
+
+// Whether the relay answers, rechecked a minute after the last look: a sleeping machine
+// would otherwise hold every request until its timeout.
+const relayAnswers = async () => {
+  if (Date.now() - relayCheckedAt > 60_000) {
+    relayCheckedAt = Date.now();
+    relayUp = await nativeFetch(RELAY ?? '', { signal: AbortSignal.timeout(3000) }).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  return relayUp;
+};
+
+const relayFetch = async (request: Request, signal: AbortSignal) => {
+  const res = await nativeFetch(RELAY ?? '', {
+    method: 'POST',
+    headers: { 'x-relay-key': RELAY_KEY, 'x-relay-url': request.url, 'x-relay-method': request.method, 'x-relay-headers': JSON.stringify(Object.fromEntries(request.headers)) },
+    body: await request.arrayBuffer(),
+    signal,
+  });
+
+  return new Response(res.body, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? '' } });
+};
+
 // A content script's fetch: relative URLs resolve against the page, and a
 // request's referrer goes out as the Referer and Origin the browser would send.
-const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
+const pageFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = input instanceof Request ? input.url : new URL(String(input), location.href).href;
   const headers = new Headers(init.headers);
 
@@ -41,10 +75,14 @@ const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
     if (!url.startsWith(new URL(referrer).origin)) headers.set('origin', new URL(referrer).origin);
   }
 
-  const proxy = PROXY && PROXIED.test(new URL(url).hostname) ? PROXY : undefined;
+  const host = new URL(url).hostname;
+  const signal = init.signal ?? AbortSignal.timeout(30_000);
+
+  if (RELAY && RELAYED.test(host) && (await relayAnswers())) return relayFetch(new Request(url, { method: init.method, headers, body: init.body }), signal);
+  const proxy = PROXY && PROXIED.test(host) ? PROXY : undefined;
 
   // Bun's fetch takes a proxy (this package's types are the browser's).
-  const bunInit: RequestInit & { proxy?: string } = { ...init, headers, referrer: undefined, proxy, signal: init.signal ?? AbortSignal.timeout(30_000) };
+  const bunInit: RequestInit & { proxy?: string } = { ...init, headers, referrer: undefined, proxy, signal };
 
   return nativeFetch(url, bunInit);
 };

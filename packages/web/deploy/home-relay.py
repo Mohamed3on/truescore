@@ -1,0 +1,92 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["curl_cffi"]
+# ///
+"""Home relay: fetches pages for the server's MCP worker from a home connection.
+
+Letterboxd, Reddit, MediaMarkt and a few others refuse the server's datacenter IP
+and tell a script's TLS handshake from a browser's. This runs on a home machine on
+the same tailnet as the server and fetches with Chrome's TLS fingerprint
+(curl_cffi), so those sites see an ordinary browser on a home connection.
+
+Listens only on the machine's tailnet address. A request is
+  POST /  x-relay-key: <key>  x-relay-url: <url>  x-relay-method: GET
+          x-relay-headers: <JSON of request headers>  body: the request body
+and gets the upstream status, content type and body back. Only HOSTS are fetched.
+
+Config in ~/.config/truescore-relay.env: RELAY_KEY (shared with the server's
+TRUESCORE_HOME_RELAY_KEY) and RELAY_BIND (this machine's tailnet IP).
+Runs under launchd: ~/Library/LaunchAgents/com.mohamed.truescore-home-relay.plist.
+"""
+
+import hmac
+import json
+import os
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from curl_cffi import requests
+
+for line in (Path.home() / ".config/truescore-relay.env").read_text().splitlines():
+    if "=" in line and not line.startswith("#"):
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+KEY = os.environ["RELAY_KEY"].encode()
+BIND = os.environ["RELAY_BIND"]
+PORT = int(os.environ.get("RELAY_PORT", "8787"))
+HOSTS = re.compile(
+    r"(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com"
+    r"|mediamarkt\.[a-z.]+|saturn\.de|decathlon\.[a-z.]+)$"
+)
+# The impersonation sets these to match its own Chrome; the caller's would contradict it.
+DROP = re.compile(r"^(user-agent|accept-encoding|content-length|host|connection|sec-ch-.*)$", re.I)
+local = threading.local()
+
+
+def session():
+    if not hasattr(local, "s"):
+        local.s = requests.Session(impersonate="chrome")
+    return local.s
+
+
+class Relay(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if not hmac.compare_digest(self.headers.get("x-relay-key", "").encode(), KEY):
+            return self.reply(401, b"bad key")
+        url = self.headers.get("x-relay-url", "")
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not HOSTS.search(parts.hostname or ""):
+            return self.reply(403, b"host not relayed")
+        headers = {k: v for k, v in json.loads(self.headers.get("x-relay-headers") or "{}").items() if not DROP.match(k)}
+        size = int(self.headers.get("content-length") or 0)
+        body = self.rfile.read(size) if size else None
+        try:
+            r = session().request(self.headers.get("x-relay-method", "GET"), url, headers=headers, data=body, timeout=30)
+        except Exception as e:  # noqa: BLE001 — any upstream failure is the caller's 502
+            return self.reply(502, str(e).encode())
+        self.reply(r.status_code, r.content, r.headers.get("content-type"), r.url)
+
+    def reply(self, status, body, content_type=None, final_url=None):
+        self.send_response(status)
+        if content_type:
+            self.send_header("content-type", content_type)
+        if final_url:
+            self.send_header("x-relay-final-url", final_url)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        pass
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 64
+    daemon_threads = True
+
+
+Server((BIND, PORT), Relay).serve_forever()
