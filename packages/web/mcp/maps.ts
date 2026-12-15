@@ -8,7 +8,7 @@ import { resolvePlace } from '../resolve';
 // cache entry the lookup leaves.
 
 export const isMapsUrl = (url: URL) =>
-  /(^|\.)google\.[a-z.]+$/.test(url.hostname) && url.pathname.startsWith('/maps') ||
+  /^(www\.|maps\.)?google\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(url.hostname) && (url.pathname.startsWith('/maps') || url.hostname.startsWith('maps.')) ||
   url.hostname === 'maps.app.goo.gl' ||
   (url.hostname === 'goo.gl' && url.pathname.startsWith('/maps'));
 

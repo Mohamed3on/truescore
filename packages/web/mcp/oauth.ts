@@ -17,12 +17,17 @@ const CODE_S = 120;
 
 const now = () => Math.floor(Date.now() / 1000);
 
-// Redirects go to https, or to a loopback address for local clients (Claude Code).
+// Redirects go to Claude (claude.ai and claude.com connectors) or to a loopback
+// address (Claude Code). Any other host could register itself and send the owner
+// a consent link whose code lands on that host.
+const CLIENT_HOSTS = new Set(['claude.ai', 'claude.com']);
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 const okRedirect = (uri: string) => {
   try {
     const u = new URL(uri);
 
-    return u.protocol === 'https:' || (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname));
+    return (u.protocol === 'https:' && CLIENT_HOSTS.has(u.hostname)) || (u.protocol === 'http:' && LOOPBACK.has(u.hostname));
   } catch {
     return false;
   }
@@ -108,7 +113,7 @@ const REGISTRATION = z.object({ redirect_uris: REDIRECTS, client_name: z.string(
 export const register = async (req: Request) => {
   const body = REGISTRATION.safeParse(await req.json().catch(() => null));
 
-  if (!body.success) return oauthError('invalid_redirect_uri', 'redirect_uris must be https or loopback URLs');
+  if (!body.success) return oauthError('invalid_redirect_uri', 'redirect_uris must be on claude.ai, claude.com or a loopback address');
   const { redirect_uris, client_name } = body.data;
 
   return json({
@@ -124,6 +129,10 @@ export const register = async (req: Request) => {
 
 // A client's registered redirects, from its signed id.
 const redirectsOf = (clientId: string) => verify(clientId, 'client')?.r ?? [];
+
+// Compared as digests, in constant time.
+const digest = (s: string) => createHash('sha256').update(s).digest();
+const passwordOk = (given: string) => !PASSWORD || timingSafeEqual(digest(given), digest(PASSWORD));
 
 const fieldsOf = async (req: Request) => {
   const form = await req.formData().catch(() => null);
@@ -145,7 +154,7 @@ export const authorize = async (req: Request) => {
 
   if (field('code_challenge_method') !== 'S256' || !challenge) return oauthError('invalid_request', 'PKCE with S256 is required');
 
-  if (PASSWORD && field('password') !== PASSWORD) return oauthError('access_denied', 'Wrong password', 401);
+  if (!passwordOk(field('password'))) return oauthError('access_denied', 'Wrong password', 401);
   const redirect = new URL(redirectUri);
   redirect.searchParams.set('code', sign<'code'>({ k: 'code', c: clientId, r: redirectUri, ch: challenge, j: randomUUID(), exp: now() + CODE_S }));
 
