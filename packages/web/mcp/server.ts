@@ -1,0 +1,195 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import { isMapsUrl, mapsItem, mapsSearch, mapsTopics } from './maps';
+import { mcpAuthed, unauthorized } from './oauth';
+import type { McpItem, McpList, McpSearch } from '../../extension/src/mcp/types';
+
+// TrueScore as an MCP server (Streamable HTTP, stateless): Claude hands it a
+// URL and gets what the extension shows there. Google Maps runs through the
+// server's own routes (maps.ts); every other site runs the extension's own code
+// in a worker (packages/extension/src/mcp), which needs a page and chrome.storage.
+
+// What the worker answers each op with.
+type Answers = { item: McpItem; list: McpList; search: McpSearch; sites: string[] };
+
+type Op = keyof Answers;
+
+type Answer = Answers[Op];
+
+type Reply = { id: number; result?: Answer; error?: string };
+
+interface SitesWorker { post: <O extends Op>(op: O, url?: string, query?: string) => Promise<Answers[O]> }
+
+let worker: SitesWorker | null = null;
+
+const sitesWorker = (): SitesWorker => worker ??= (() => {
+  const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href);
+  const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
+  let next = 0;
+
+  const ready = new Promise<void>((resolve, reject) => {
+    w.onmessage = ({ data }: MessageEvent<'ready' | Reply>) => {
+      if (data === 'ready') return resolve();
+      const call = pending.get(data.id);
+      pending.delete(data.id);
+
+      if (data.result === undefined) call?.reject(new Error(data.error ?? 'The site reader gave no answer'));
+      else call?.resolve(data.result);
+    };
+
+    w.onerror = (e) => {
+      console.error('[mcp-worker]', e.message);
+      worker = null;
+      reject(new Error(e.message));
+
+      for (const call of pending.values()) call.reject(new Error('The site reader crashed — try again'));
+    };
+  });
+
+  return {
+    post: async <O extends Op>(op: O, url?: string, query?: string) => {
+      await ready;
+      const id = ++next;
+
+      return new Promise<Answers[O]>((resolve, reject) => {
+        // SAFETY: the worker answers call `id` with `op`'s answer (Answers).
+        pending.set(id, { resolve: (v) => resolve(v as Answers[O]), reject });
+        w.postMessage({ id, op, url, query });
+        setTimeout(() => pending.delete(id) && reject(new Error('The site took too long to answer')), 150_000);
+      });
+    },
+  };
+})();
+
+// A reading is kept a few minutes, so paging through its reviews doesn't refetch them.
+const KEEP_MS = 10 * 60 * 1000;
+
+type MapsItem = Awaited<ReturnType<typeof mapsItem>>;
+
+type MapsSearch = Awaited<ReturnType<typeof mapsSearch>>;
+
+type MapsTopics = Awaited<ReturnType<typeof mapsTopics>>;
+
+type Reading = McpItem | McpList | McpSearch | MapsItem | MapsSearch | MapsTopics;
+
+const kept = new Map<string, { ts: number; value: Promise<Reading> }>();
+
+// Keys start with the tool's name, so a key's reading is always that tool's kind.
+const keep = <R extends Reading>(key: string, read: () => Promise<R>): Promise<R> => {
+  for (const [k, v] of kept) if (Date.now() - v.ts > KEEP_MS) kept.delete(k);
+  const hit = kept.get(key);
+
+  if (hit) {
+    // SAFETY: a key is only ever kept with the reading its tool makes (see above).
+    return hit.value as Promise<R>;
+  }
+
+  const value = read();
+  kept.set(key, { ts: Date.now(), value });
+  value.catch(() => kept.delete(key));
+
+  return value;
+};
+
+const parseUrl = (url: string) => {
+  try {
+    return new URL(url.trim());
+  } catch {
+    throw new Error(`Not a URL: ${url}`);
+  }
+};
+
+// One page of a reading's reviews, with what's needed to ask for the next.
+const page = <R, T extends { reviews: R[] }>({ reviews, ...rest }: T, offset: number, limit: number) => {
+  const shown = reviews.slice(offset, offset + limit);
+  const more = offset + shown.length < reviews.length;
+
+  return { ...rest, reviewsTotal: reviews.length, reviewsOffset: offset, nextReviewsOffset: more ? offset + shown.length : null, reviews: shown };
+};
+
+// A tool's handler: its JSON answer, or its error's message as a tool error.
+const tool = <A>(run: (args: A) => Promise<string>) => async (args: A) => {
+  try {
+    return { content: [{ type: 'text' as const, text: await run(args) }] };
+  } catch (e) {
+    return { isError: true, content: [{ type: 'text' as const, text: e instanceof Error ? e.message : String(e) }] };
+  }
+};
+
+const URL_ARG = z.string().describe('The page URL, as copied from the browser');
+const OFFSET_ARG = z.number().int().min(0).default(0).describe('First review to return (from a previous nextReviewsOffset)');
+const LIMIT_ARG = z.number().int().min(1).max(500).default(150).describe('How many reviews to return');
+
+const INSTRUCTIONS = `TrueScore replaces inflated star averages with scores from what reviewers actually decided: the net share of 5★ over 1★ reviews ("positivePct", -100..100) and the TrueScore, which weights that share by how many reviewed ("truescore" = net·|net|/total; on Google Maps the TrueScore is the percentage, counted over trusted reviewers only).
+Use truescore_item for one product/place/book/hotel page, truescore_list for a listing, search or category page (it ranks every item on it), truescore_search_reviews to find what reviewers say about a topic, and truescore_maps_topics for a Google Maps place's topics. Reviews come in pages: pass nextReviewsOffset back to read more. Read the reviews yourself to summarize or answer questions about an item.`;
+
+async function sitesNote() {
+  const names = await sitesWorker().post('sites').catch((): string[] => []);
+
+  return `Sites: Google Maps, ${names.join(', ')}.`;
+}
+
+const build = (sites: string) => {
+  const server = new McpServer({ name: 'truescore', version: '1.0.0' }, { instructions: `${INSTRUCTIONS}\n${sites}` });
+
+  server.registerTool('truescore_item', {
+    title: 'TrueScore of an item',
+    description: `The TrueScore, net-positive share, star histogram, extras the extension shows (sub-ratings, value for money, removed reviews…) and the reviews of one item page. ${sites}`,
+    inputSchema: { url: URL_ARG, reviews_offset: OFFSET_ARG, reviews_limit: LIMIT_ARG },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, tool(async ({ url, reviews_offset, reviews_limit }) => {
+    const u = parseUrl(url);
+    const reading = await keep<McpItem | MapsItem>(`item ${u.href}`, () => isMapsUrl(u) ? mapsItem(u.href) : sitesWorker().post('item', u.href));
+
+    return JSON.stringify(page(reading, reviews_offset, reviews_limit));
+  }));
+
+  server.registerTool('truescore_list', {
+    title: 'Rank a listing by TrueScore',
+    description: `Every item on a listing, search-results or category page (all its pages), each with its TrueScore, net-positive share and review count, best first. ${sites}`,
+    inputSchema: { url: URL_ARG },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, tool(async ({ url }) => {
+    const u = parseUrl(url);
+
+    if (isMapsUrl(u)) throw new Error('For Google Maps, look places up one at a time with truescore_item');
+
+    return JSON.stringify(await keep(`list ${u.href}`, () => sitesWorker().post('list', u.href)));
+  }));
+
+  server.registerTool('truescore_search_reviews', {
+    title: 'Search an item\'s reviews',
+    description: 'Every review of an item that mentions the query (any of its terms; join alternatives with " OR ", e.g. "noise OR loud"), with the TrueScore of just those reviews. Uses the site\'s own search where the extension does, so it reaches past the reviews truescore_item returns.',
+    inputSchema: { url: URL_ARG, query: z.string().min(1).describe('Words to find; " OR " separates alternatives'), reviews_offset: OFFSET_ARG, reviews_limit: LIMIT_ARG },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, tool(async ({ url, query, reviews_offset, reviews_limit }) => {
+    const u = parseUrl(url);
+    const reading = await keep<McpSearch | MapsSearch>(`search ${u.href} ${query.toLowerCase()}`, () => isMapsUrl(u) ? mapsSearch(u.href, query) : sitesWorker().post('search', u.href, query));
+
+    return JSON.stringify(page(reading, reviews_offset, reviews_limit));
+  }));
+
+  server.registerTool('truescore_maps_topics', {
+    title: 'Topics of a Google Maps place',
+    description: 'A Google Maps place\'s topics (Google\'s review chips: dishes, service, noise…), each re-scored over the trusted reviews that mention it, with how many praise or complain about it.',
+    inputSchema: { url: URL_ARG },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, tool(async ({ url }) => {
+    const u = parseUrl(url);
+
+    if (!isMapsUrl(u)) throw new Error('Topics are for Google Maps places');
+
+    return JSON.stringify(await keep(`topics ${u.href}`, () => mapsTopics(u.href)));
+  }));
+
+  return server;
+};
+
+export async function handleMcp(req: Request) {
+  if (!mcpAuthed(req)) return unauthorized(req);
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await build(await sitesNote()).connect(transport);
+
+  return transport.handleRequest(req);
+}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1018">
+<title>TrueScore — connect</title>
+<link rel="icon" href="../extension/src/icons/icon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="../extension/src/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header>
+    <span class="brand">TRUESCORE</span>
+  </header>
+
+  <section class="hero">
+    <h1 class="hero-title">Connect Claude.</h1>
+    <p class="lede">Claude will be able to look up TrueScores and read reviews. Enter your TrueScore password to allow it.</p>
+  </section>
+
+  <form id="form">
+    <input name="username" autocomplete="username" value="truescore" hidden>
+    <input name="password" type="password" autocomplete="current-password" placeholder="Password" required autofocus>
+    <button type="submit">ALLOW</button>
+  </form>
+  <div id="status" class="status err" role="alert"></div>
+</main>
+
+<!-- The server checks the client, its redirect and the password, then answers
+     with the client's redirect carrying the code. -->
+<script type="module">
+  const form = document.getElementById('form');
+  const status = document.getElementById('status');
+  const button = form.querySelector('button');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    button.disabled = true;
+    status.textContent = '';
+    const body = new FormData(form);
+    for (const [k, v] of new URLSearchParams(location.search)) body.set(k, v);
+    const res = await fetch('/oauth/grant', { method: 'POST', body }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    if (data?.redirect) return location.replace(data.redirect);
+    button.disabled = false;
+    status.textContent = data?.error_description ?? 'Couldn’t connect — try again';
+    form.password.select();
+  });
+</script>
+</body>
+</html>

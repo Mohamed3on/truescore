@@ -6,6 +6,10 @@ on:
     paths:
       - 'packages/web/**'
       - 'packages/gmaps-shared/**'
+      # The MCP server runs the extension's site code (packages/extension/src/mcp).
+      - 'packages/extension/src/mcp/**'
+      - 'packages/extension/src/shared/**'
+      - 'packages/extension/package.json'
       - 'package.json'
       - 'bun.lock'
       - 'bunfig.toml'

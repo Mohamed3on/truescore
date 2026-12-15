@@ -11,6 +11,8 @@
     "@ai-sdk/deepseek": "^3.0.69",
     "@ai-sdk/google": "^4.0.101",
     "@ai-sdk/openai": "^4.0.98",
+    "@happy-dom/global-registrator": "^20.10.6",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@truescore/gmaps-shared": "workspace:*",
     "@typesafe-ai/sdk": "^0.6.0",
     "ai": "^7.0.146",

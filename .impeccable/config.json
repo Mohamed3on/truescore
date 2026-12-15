@@ -26,6 +26,24 @@
         "value": "proxima nova",
         "createdAt": "2026-11-30T10:20:58.380Z",
         "reason": "DESIGN.md: on Goodreads the ledger wears the host's clothes (its Lato and Merriweather); Proxima Nova is Goodreads' own UI font"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "packages/web/style.css"
+        ],
+        "createdAt": "2026-12-15T22:43:57.532Z",
+        "reason": "Both dots show only while a lookup or recheck is in flight, beside a text label (loading status, 'rechecking…'): a real progress indicator, not decorative liveness"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "packages/web/authorize.html"
+        ],
+        "createdAt": "2026-12-15T22:44:00.592Z",
+        "reason": "Comes from the shared style.css loading/rechecking dots, which show only while a request is in flight beside a text label"
       }
     ]
   }

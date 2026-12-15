@@ -1,0 +1,119 @@
+// The MCP server's site readers, run on the server in a worker of their own: the
+// extension's code expects a page (document, location) and chrome.storage, so
+// this worker registers happy-dom and an in-memory storage, then runs that code
+// unchanged. One request at a time, since the document is shared.
+import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { BROWSER_UA } from './page';
+import type { McpSearch, McpSite } from './types';
+
+// Bun's own fetch and streams: happy-dom's enforce CORS and don't pipe into native streams.
+const { fetch: nativeFetch, ReadableStream, WritableStream, TransformStream, Response, Request, Headers, AbortController, AbortSignal, URL, URLSearchParams, Blob, FormData, TextEncoder, TextDecoder } = globalThis;
+
+// The worker's own messaging: happy-dom puts a window's postMessage and message events on the global.
+const send = globalThis.postMessage.bind(globalThis);
+const listen = globalThis.addEventListener.bind(globalThis);
+
+GlobalRegistrator.register({
+  url: 'https://truescore.invalid/',
+  settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true, disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
+});
+
+// A content script's fetch: relative URLs resolve against the page, and a
+// request's referrer goes out as the Referer and Origin the browser would send.
+const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = input instanceof Request ? input.url : new URL(String(input), location.href).href;
+  const headers = new Headers(init.headers);
+
+  if (!headers.has('user-agent')) headers.set('user-agent', BROWSER_UA);
+  const referrer = init.referrer || (url.startsWith(location.origin) ? location.href : '');
+
+  if (referrer && !headers.has('referer')) {
+    headers.set('referer', referrer);
+
+    if (!url.startsWith(new URL(referrer).origin)) headers.set('origin', new URL(referrer).origin);
+  }
+
+  return nativeFetch(url, { ...init, headers, referrer: undefined, signal: init.signal ?? AbortSignal.timeout(30_000) });
+};
+
+const local = new Map<string, Parameters<typeof structuredClone>[0]>();
+const keysOf = (keys?: string | string[] | null) => (keys == null ? [...local.keys()] : [keys].flat());
+
+Object.assign(globalThis, {
+  fetch: pageFetch,
+  ReadableStream,
+  WritableStream,
+  TransformStream,
+  Response,
+  Request,
+  Headers,
+  AbortController,
+  AbortSignal,
+  URL,
+  URLSearchParams,
+  Blob,
+  FormData,
+  TextEncoder,
+  TextDecoder,
+  chrome: {
+    storage: {
+      local: {
+        get: async (keys?: string | string[] | null) => Object.fromEntries(keysOf(keys).filter((k) => local.has(k)).map((k) => [k, structuredClone(local.get(k))])),
+        set: async (items: Parameters<typeof chrome.storage.local.set>[0]) => {
+          for (const [k, v] of Object.entries(items)) local.set(k, structuredClone(v));
+        },
+        remove: async (keys: string | string[]) => {
+          for (const k of [keys].flat()) local.delete(k);
+        },
+        getKeys: async () => [...local.keys()],
+      },
+      sync: { get: async () => ({}) },
+    },
+  },
+});
+
+// After the globals: cache.ts picks its storage when it's imported.
+const { siteFor, SITES } = await import('./sites');
+const { localSearch, queryTerms, ratingStats } = await import('../shared/review-search');
+const { netScore } = await import('@truescore/gmaps-shared');
+
+type Op = { id: number; op: 'item' | 'list' | 'search' | 'sites'; url?: string; query?: string };
+
+// A search on a site without its own: every review read that holds any of the
+// query's OR terms, scored as the extension's search box scores its matches.
+const searchRead = async (site: McpSite, url: URL, query: string): Promise<McpSearch> => {
+  if (site.search) return site.search(url, query);
+
+  if (!site.item) throw new Error(`TrueScore can't search reviews on ${site.name}`);
+  const { reviews } = await site.item(url);
+  const matches = localSearch(reviews, (r) => ({ rating: r.rating, title: r.title, body: r.text, meta: r.meta }))(queryTerms(query));
+  const { nps, rated } = ratingStats(matches.map((r) => r.rating));
+  const five = matches.filter((r) => r.rating === 5).length;
+  const one = matches.filter((r) => r.rating === 1).length;
+
+  return { query, matches: matches.length, truescore: rated ? netScore(five - one, rated) : null, positivePct: rated ? Math.round(nps) : null, reviews: matches };
+};
+
+let queue = Promise.resolve();
+
+listen('message', ({ data }: MessageEvent<Op>) => {
+  queue = queue.then(async () => {
+    try {
+      if (data.op === 'sites') return send({ id: data.id, result: SITES.map((s) => s.name) });
+      const url = new URL(data.url ?? '');
+      const site = siteFor(url);
+
+      if (!site) throw new Error(`TrueScore doesn't read ${url.host} on the server. Sites it reads: ${SITES.map((s) => s.name).join(', ')}`);
+
+      if (data.op === 'search') return send({ id: data.id, result: await searchRead(site, url, data.query ?? '') });
+      const read = data.op === 'list' ? site.list : site.item;
+
+      if (!read) throw new Error(`TrueScore can't read ${data.op === 'list' ? 'listings' : 'single items'} on ${site.name}`);
+      send({ id: data.id, result: await read(url) });
+    } catch (e) {
+      send({ id: data.id, error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+});
+
+send('ready');

@@ -58,6 +58,9 @@ import { createInflight } from './inflight';
 import { z } from 'zod';
 import index from './index.html';
 import login from './login.html';
+import authorizePage from './authorize.html';
+import { handleMcp } from './mcp/server';
+import { authorize, preflight, register, resourceMetadata, serverMetadata, token } from './mcp/oauth';
 import { errStatus, NoReviews, resolveSubject } from './summary-subject';
 import { answersFor, hasReceipts, jevAvailable, quotingReviews, stanceOfReviews, stancesFor, supportFor } from './jev';
 import { questionsOf, SENT_CHAT, SENT_QUESTION, SENT_THREAD, STRINGS, tallyThread } from './tally';
@@ -647,6 +650,15 @@ Bun.serve({
   routes: lockApi({
     '/': index,
     '/login': login,
+    // The MCP server (mcp/server.ts) and the OAuth flow MCP clients sign in with (mcp/oauth.ts).
+    '/mcp': { GET: handleMcp, POST: handleMcp, DELETE: handleMcp, OPTIONS: preflight },
+    '/.well-known/oauth-protected-resource': { GET: resourceMetadata, OPTIONS: preflight },
+    '/.well-known/oauth-protected-resource/mcp': { GET: resourceMetadata, OPTIONS: preflight },
+    '/.well-known/oauth-authorization-server': { GET: serverMetadata, OPTIONS: preflight },
+    '/oauth/register': { POST: register, OPTIONS: preflight },
+    '/oauth/authorize': authorizePage,
+    '/oauth/grant': { POST: authorize },
+    '/oauth/token': { POST: token, OPTIONS: preflight },
     // The sign-in form's POST: a right password gets the cookie for a year.
     '/session': {
       POST: async (req) => {
