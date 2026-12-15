@@ -4,12 +4,15 @@ import { z } from 'zod';
 // OAuth 2.1 for the MCP endpoint, as MCP clients (claude.ai's connectors,
 // Claude Code) expect it: protected-resource and authorization-server metadata,
 // dynamic client registration, PKCE codes, refresh tokens. Nothing is stored:
-// client ids, codes and tokens are HMAC-signed claims, keyed off the TrueScore
-// password, so changing the password revokes every client at once. Signing in
-// at the consent page takes the same password the web app and extension use.
+// client ids, codes and tokens are HMAC-signed claims. The key is a random secret
+// only the server holds (TRUESCORE_OAUTH_SECRET), so a client id, which anyone can
+// register for, gives nothing to guess the password against; the password is mixed
+// in, so changing it revokes every client at once. Signing in at the consent page
+// takes the same password the web app and extension use. Without the secret (local
+// dev) the key is random per run.
 
 const PASSWORD = process.env.TRUESCORE_PASSWORD;
-const SECRET = createHmac('sha256', PASSWORD ?? randomUUID()).update('truescore-mcp-oauth').digest();
+const SECRET = createHmac('sha256', process.env.TRUESCORE_OAUTH_SECRET || randomUUID()).update(PASSWORD ?? '').digest();
 
 const ACCESS_S = 3600;
 const REFRESH_S = 90 * 86400;

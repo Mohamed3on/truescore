@@ -49,6 +49,9 @@ const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
   return nativeFetch(url, bunInit);
 };
 
+// chrome.storage in memory, the least recently written entries dropped past STORED_MAX:
+// the extension's caches keep readings for weeks, and this worker lives as long as the server.
+const STORED_MAX = 400;
 const local = new Map<string, Parameters<typeof structuredClone>[0]>();
 const keysOf = (keys?: string | string[] | null) => (keys == null ? [...local.keys()] : [keys].flat());
 
@@ -73,7 +76,15 @@ Object.assign(globalThis, {
       local: {
         get: async (keys?: string | string[] | null) => Object.fromEntries(keysOf(keys).filter((k) => local.has(k)).map((k) => [k, structuredClone(local.get(k))])),
         set: async (items: Parameters<typeof chrome.storage.local.set>[0]) => {
-          for (const [k, v] of Object.entries(items)) local.set(k, structuredClone(v));
+          for (const [k, v] of Object.entries(items)) {
+            local.delete(k);
+            local.set(k, structuredClone(v));
+          }
+
+          for (const k of local.keys()) {
+            if (local.size <= STORED_MAX) break;
+            local.delete(k);
+          }
         },
         remove: async (keys: string | string[]) => {
           for (const k of [keys].flat()) local.delete(k);
