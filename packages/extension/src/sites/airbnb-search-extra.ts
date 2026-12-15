@@ -25,7 +25,7 @@ const itemsOffset = (url: string): number => {
 // Strings cross into the MAIN world intact; objects in a CustomEvent's detail don't.
 const pinOnMap = (spot: string | null): void => { document.dispatchEvent(new CustomEvent('ts-air-pin', { detail: spot })); };
 
-type SearchListing = {
+export type SearchListing = {
   demandStayListing?: { id?: string; location?: { coordinate?: { latitude: number; longitude: number } } };
   title?: string;
   subtitle?: string;
@@ -37,7 +37,7 @@ type SearchListing = {
   paymentMessages?: { text?: string }[];
 };
 
-const listingId = (listing: SearchListing): string | null => {
+export const listingId = (listing: SearchListing): string | null => {
   try { return atob(listing.demandStayListing?.id || '').match(/:(\d+)$/)?.[1] || null; }
   catch { return null; }
 };

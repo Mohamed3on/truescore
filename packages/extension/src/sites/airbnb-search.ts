@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { airbnbStats, type AirbnbStats } from '../shared/airbnb-stats';
+import { statsFromApi, statsFromPage, type AirbnbStats } from '../shared/airbnb-stats';
 import { cacheGetMaybe, cacheSetMaybe } from '../shared/cache';
 import { setupScoreGrid, structuralContainers } from '../shared/score-grid';
 import { extendSearchPage } from './airbnb-search-extra';
@@ -12,7 +12,6 @@ const STATS_TTL = 7 * 24 * 60 * 60 * 1000;
 const MAX_ACTIVE = 24;
 const queue: { priority: number; start: () => void }[] = [];
 let active = 0;
-const PDP_SECTIONS_HASH = 'e684d30a625b62ffc44534b933a39e82ca704d9176de1e27eaffa02dd68df990';
 
 // Search data has no per-star shares, so each card costs a listing request.
 // Requests queue for a slot, and the highest priority waiting goes next.
@@ -173,61 +172,6 @@ const listingId = (card: Element): string | null => {
   const href = card.querySelector<HTMLAnchorElement>('a[href*="/rooms/"]')?.getAttribute('href');
 
   return href?.match(/\/rooms\/(\d+)/)?.[1] ?? null;
-};
-
-const statsFromApi = async (id: string): Promise<AirbnbStats | null | undefined> => {
-  const bootstrap = JSON.parse(document.getElementById('data-initializer-bootstrap')?.textContent || '{}');
-  const apiKey = bootstrap['layout-init']?.api_config?.key;
-
-  if (!apiKey) return undefined;
-
-  const variables = {
-    id: btoa(`StayListing:${id}`),
-    demandStayListingId: btoa(`DemandStayListing:${id}`),
-    pdpSectionsRequest: { adults: '1', layouts: ['SIDEBAR', 'SINGLE_COLUMN'], sectionIds: ['REVIEWS_DEFAULT'] },
-    includePdpLayoutPipelineInputs: false,
-    includePdpMigrationBookItNavFragment: false,
-    includeGpBookItFragment: true,
-    includePdpMigrationBookItFloatingFooterFragment: false,
-    includePdpMigrationBookItSidebarFragment: false,
-    includePdpMigrationBookItCalendarSheetFragment: false,
-    includePdpMigrationBookItNonExperiencedGuestFragment: false,
-    includeGpBookItNonExperiencedGuestFragment: true,
-    includePdpMigrationPropertyAvailableRoomsFragment: false,
-    includeGpPropertyAvailableRoomsFragment: true,
-    includeRecentAskPdpQuestions: false,
-    includePdpOffers: false,
-  };
-
-  const response = await fetch(`/api/v3/StaysPdpSections/${PDP_SECTIONS_HASH}?operationName=StaysPdpSections`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Airbnb-API-Key': apiKey, 'X-CSRF-Without-Token': '1' },
-    body: JSON.stringify({
-      operationName: 'StaysPdpSections',
-      variables,
-      extensions: { persistedQuery: { version: 1, sha256Hash: PDP_SECTIONS_HASH } },
-    }),
-  });
-
-  if (!response.ok) return undefined;
-  const body = await response.text();
-  const data = JSON.parse(body);
-
-  // A missing quality object usually means Airbnb changed the private query;
-  // a quality object with no reviews is a definitive unscored listing.
-  if (!data?.data?.node?.pdpPresentation?.quality) return undefined;
-
-  return airbnbStats(body);
-};
-
-const statsFromPage = async (id: string): Promise<AirbnbStats | null> => {
-  const response = await fetch(`/rooms/${id}`, { credentials: 'same-origin' });
-
-  if (!response.ok) throw new Error(`Airbnb listing ${id}: ${response.status}`);
-  const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-
-  return airbnbStats(page.getElementById('data-deferred-state-0')?.textContent || 'null');
 };
 
 const statsForListing = (id: string, priority: number): Promise<AirbnbStats | null> => {

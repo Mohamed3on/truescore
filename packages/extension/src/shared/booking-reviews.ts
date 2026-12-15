@@ -36,6 +36,16 @@ const throttledFetch = createThrottledFetcher(20);
 
 export type Hotel = { id: string; country: string };
 
+// The search cards' links carry "matching_block_id=1692255401_…": a room block id
+// is the hotel id plus a two-digit room number. Cards added by "Load more" carry it too.
+export const hotelFromLink = (href: string): Hotel | null => {
+  const { pathname, searchParams } = new URL(href);
+  const id = (searchParams.get('matching_block_id') ?? searchParams.get('highlighted_blocks'))?.split('_')[0].slice(0, -2);
+  const country = pathname.match(/\/hotel\/([a-z]{2})\//)?.[1];
+
+  return id && country ? { id, country } : null;
+};
+
 // The newest reviews' 9+ (loved) and ≤2 (hated) counts out of `n`, and how many
 // reviews the traveler type has in all.
 type Sample = { loved: number; hated: number; n: number; count: number };

@@ -1,23 +1,16 @@
 // Booking.com search page: score every property from its newest 500 reviews by
 // the chosen traveler type and rank by it.
-import { BOOKING_TRAVELERS, getBookingTraveler, type Hotel, sampleFor, SAMPLE, setBookingTraveler, travelerName, trueScoreOf } from '../shared/booking-reviews';
+import { BOOKING_TRAVELERS, getBookingTraveler, type Hotel, hotelFromLink, sampleFor, SAMPLE, setBookingTraveler, travelerName, trueScoreOf } from '../shared/booking-reviews';
 import { orderByCssBand, setupScoreGrid } from '../shared/score-grid';
 import { mountSelect } from '../shared/select';
 
 const CARD = '[data-testid="property-card"]';
 const PICKER_ID = 'ts-bk-traveler';
 
-// The card links carry "matching_block_id=1692255401_…": a room block id is
-// the hotel id plus a two-digit room number. Cards added by "Load more" carry it too.
 const hotelOf = (card: Element): Hotel | null => {
   const href = card.querySelector<HTMLAnchorElement>('[data-testid="title-link"]')?.href;
 
-  if (!href) return null;
-  const { pathname, searchParams } = new URL(href);
-  const id = (searchParams.get('matching_block_id') ?? searchParams.get('highlighted_blocks'))?.split('_')[0].slice(0, -2);
-  const country = pathname.match(/\/hotel\/([a-z]{2})\//)?.[1];
-
-  return id && country ? { id, country } : null;
+  return href ? hotelFromLink(href) : null;
 };
 
 getBookingTraveler().then((initial) => {
