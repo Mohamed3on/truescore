@@ -586,8 +586,7 @@ section#result::before {
   animation: flash-glow 1.4s ease-out;
 }
 @keyframes flash-glow {
-  0% { text-shadow: 0 0 14px rgba(109, 211, 206, 0.85); }
-  100% { text-shadow: 0 0 0 transparent; }
+  0% { color: var(--teal); }
 }
 
 .overall-delta {
