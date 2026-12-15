@@ -1,10 +1,6 @@
 import { afterHydration } from '../shared/utils';
 import { MEDIAMARKT, SATURN, setupBazaarvoicePdp } from '../shared/bazaarvoice';
 
-// MediaMarkt and Saturn run one shop. A product page is `/de/product/_<slug>-<id>.html`,
-// and the id doubles as the BazaarVoice product id.
-const productIdFromUrl = () => location.pathname.match(/\/product\/[^/]*-(\d+)\.html$/)?.[1] ?? null;
-
 // The product's family, from the page's JSON-LD ProductGroup: each variant's id and
 // what it varies by ("size": "65 Zoll").
 const variants = () => {
@@ -22,7 +18,7 @@ const variants = () => {
 };
 
 setupBazaarvoicePdp(location.hostname.endsWith('saturn.de') ? SATURN : MEDIAMARKT, {
-  productId: productIdFromUrl,
+  productId: () => MEDIAMARKT.productIdOf(location.pathname),
   // The stars and review count under the title.
   ratingLine: () => document.querySelector('[data-test="mms-select-details-header"] a[href="#reviews"]')?.parentElement ?? null,
   // Under the price, in the buy box (not a bundle card's or the sticky bar's).

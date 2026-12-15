@@ -20,6 +20,8 @@ export interface BvSite {
   referrer: string;
   // The token rides a declarativeNetRequest rule instead of the request.
   tokenByRule?: boolean;
+  // The BazaarVoice product id in a product page's path; null off one.
+  productIdOf: (path: string) => string | null;
 }
 
 export const DM: BvSite = {
@@ -28,6 +30,11 @@ export const DM: BvSite = {
   token: '18357,main_site,de_DE',
   displaycode: '18357-de_de',
   referrer: 'https://www.dm.de/',
+  // dm uses two PDP URL formats: legacy `...-p1298306.html` and the newer
+  // `/p/d/1298306/<slug>`. The id in the path is dm's routing key and doubles as
+  // the BazaarVoice product id, so it is the whole resolution — the slug is
+  // decorative (`/p/d/3087729/x` resolves fine).
+  productIdOf: (path) => (path.match(/-p(\d{6,})\.html/) || path.match(/\/p\/[a-z]+\/(\d{6,})\b/))?.[1] ?? null,
 };
 
 export const DOCMORRIS: BvSite = {
@@ -36,6 +43,9 @@ export const DOCMORRIS: BvSite = {
   token: '18405_2_0,new_frontend,de_DE',
   displaycode: '18405_2_0-de_de',
   referrer: 'https://www.docmorris.de/',
+  // A product page is `/<slug>/<PZN>`, and the PZN doubles as the BazaarVoice
+  // product id. Category pages nest two slugs deep too, but never end in digits.
+  productIdOf: (path) => path.match(/^\/[^/]+\/(\d{8,})\/?$/)?.[1] ?? null,
 };
 
 export const ROSSMANN: BvSite = {
@@ -44,6 +54,9 @@ export const ROSSMANN: BvSite = {
   token: '16671,main_site,de_DE',
   displaycode: '16671-de_de',
   referrer: 'https://www.rossmann.de/',
+  // A product page is `/de/<slug>/p/<EAN>`, and the EAN doubles as the BazaarVoice
+  // product id.
+  productIdOf: (path) => path.match(/\/p\/(\d{8,})\/?$/)?.[1] ?? null,
 };
 
 export const MEDIAMARKT: BvSite = {
@@ -52,6 +65,9 @@ export const MEDIAMARKT: BvSite = {
   token: '16376,main_site,de_DE',
   displaycode: '16376-de_de',
   referrer: 'https://www.mediamarkt.de/',
+  // MediaMarkt and Saturn run one shop. A product page is `/de/product/_<slug>-<id>.html`,
+  // and the id doubles as the BazaarVoice product id.
+  productIdOf: (path) => path.match(/\/product\/[^/]*-(\d+)\.html$/)?.[1] ?? null,
 };
 
 // Saturn's reviews are copies of MediaMarkt's, on the same product ids, and its own
@@ -130,7 +146,7 @@ const extractStats = (payload: any, requestedProductId: string) => {
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
-const fetchStats = async (site: BvSite, productId: string, fetcher: Fetcher = fetch) => {
+export const fetchStats = async (site: BvSite, productId: string, fetcher: Fetcher = fetch) => {
   const cacheKey = `nps_${site.key}_stats_v2_${productId}`;
   const cached = await cacheGetMaybe(cacheKey, CACHE_TTL);
 
@@ -154,7 +170,7 @@ const fetchStats = async (site: BvSite, productId: string, fetcher: Fetcher = fe
   }
 };
 
-interface RatingLabel {
+export interface RatingLabel {
   label: string;
   ends?: [string, string]; // a slider's 1 and its top value
 }
@@ -180,7 +196,7 @@ const objectAt = (text: string, start: number) => {
 // The stats name a secondary rating by id only ("EintrittDerWirkung_5"). Its label,
 // and a slider's two ends, are in the site's review-widget config: a script whose
 // "ratings" object is JSON, at the deployment the bfd token names (zone, locale).
-const fetchRatingLabels = async (site: BvSite): Promise<Record<string, RatingLabel> | null> => {
+export const fetchRatingLabels = async (site: BvSite): Promise<Record<string, RatingLabel> | null> => {
   const cacheKey = `${site.key}_rating_labels`;
   const cached = await cacheGet(cacheKey, CACHE_TTL);
 
@@ -209,7 +225,7 @@ const fetchRatingLabels = async (site: BvSite): Promise<Record<string, RatingLab
   }
 };
 
-const getScoreFromStats = (stats: any) => {
+export const getScoreFromStats = (stats: any) => {
   const dist = stats?.RatingDistribution;
 
   if (!dist?.length) return null;
@@ -239,7 +255,7 @@ export const cardScores = (site: BvSite) => {
   return async (productId: string) => getScoreFromStats(await fetchStats(site, productId, throttledFetch));
 };
 
-interface BvReview {
+export interface BvReview {
   // The family member it reviews: a product's reviews include its variants'.
   productId: string;
   // BazaarVoice's name for it: "Super Stay Matte Ink Lippenstift Nr. 65 Seductress".
@@ -266,7 +282,7 @@ const sharedWords = (names: string[]) => {
   return words.slice(0, n).join(' ');
 };
 
-const reviewToText = (r: BvReview) => [r.title, r.body].filter(Boolean).join(': ').trim();
+export const reviewToText = (r: BvReview) => [r.title, r.body].filter(Boolean).join(': ').trim();
 
 const reviewFields = (r: BvReview) => ({ rating: r.rating, title: r.title, body: r.body, meta: r.date });
 
@@ -312,7 +328,7 @@ const dedupe = (reviews: BvReview[]) => {
 // with the newest RECENT_REVIEWS for the gauge; `all` feeds the Summary/Ask and
 // the search. Kept a week in IndexedDB, and only whole: a failed page's hole would
 // otherwise be served for the week.
-const fetchReviews = (site: BvSite, productId: string, total: Promise<number>) => {
+export const fetchReviews = (site: BvSite, productId: string, total: Promise<number>) => {
   const cacheKey = `${site.key}_reviews_v8_${productId}`;
   const cached: Promise<BvReview[] | null> = cacheGet(cacheKey, REVIEWS_TTL);
 
@@ -350,7 +366,7 @@ const fetchReviews = (site: BvSite, productId: string, total: Promise<number>) =
 // a term's words and drops stop-words ("zu klein" finds every "klein"), so a term
 // of several words reads its hits up to SAMPLE_MAX and keeps the ones holding it
 // whole; one word takes BazaarVoice's own count and its newest hundred hits.
-const searchTerm = async (site: BvSite, productId: string, term: string) => {
+export const searchTerm = async (site: BvSite, productId: string, term: string) => {
   const first = await fetchPage(site, productId, 0, term);
 
   if (!/\s/.test(term)) return first;
@@ -361,6 +377,18 @@ const searchTerm = async (site: BvSite, productId: string, term: string) => {
   return { reviews, total: reviews.length };
 };
 
+// Each review names the family member it reviews, so the variants rank: by the
+// page's own variant map, else by their BazaarVoice names less the words all share.
+export const variantDims = (all: BvReview[], values?: Map<string, [string, string][]>) => {
+  const prefix = sharedWords([...new Set(all.map((r) => r.productName ?? ''))]);
+
+  const variationsOf = values?.size
+    ? (r: BvReview) => values.get(r.productId) ?? []
+    : (r: BvReview): [string, string][] => [['Variant', r.productName?.slice(prefix.length).trim() || r.productName || '']];
+
+  return tallyVariationDims(all, { variationsOf, ratingOf: (r) => r.rating });
+};
+
 // --- Product page ---
 
 // A secondary rating's average as the stats report it, on a 1–ValueRange scale.
@@ -369,14 +397,31 @@ const SECONDARY_AVERAGE = z.object({ AverageRating: z.number(), ValueRange: z.op
 // The recommend stat as a cell of `row` — the score and the review count sit on
 // the host's rating line — and the secondary ratings as tables, returned for the
 // caller to place.
-const insights = (row: HTMLElement, stats: any, labels: Record<string, RatingLabel> | null) => {
+// How many of the reviewers who said would recommend it; null when none said.
+export const recommendOf = (stats: any) => {
   const recommended = Number(stats.RecommendedCount) || 0;
-  const recommendTotal = recommended + (Number(stats.NotRecommendedCount) || 0);
+  const total = recommended + (Number(stats.NotRecommendedCount) || 0);
 
-  if (recommendTotal > 0) {
-    appendStat(row, `${Math.round((recommended / recommendTotal) * 100)}%`, 'recommend');
+  return total > 0 ? { recommended, total, pct: Math.round((recommended / total) * 100) } : null;
+};
+
+// The secondary ratings the site's widget labels, in its order: each average on its 1–range scale.
+export const secondaryRatings = (stats: any, labels: Record<string, RatingLabel> | null): (RatingLabel & { average: number; range: number })[] =>
+  (stats.SecondaryRatingsAveragesOrder || []).flatMap((id: string) => {
+    const read = SECONDARY_AVERAGE.safeParse(stats.SecondaryRatingsAverages?.[id]);
+    const named = labels?.[id];
+    const range = Number(read.data?.ValueRange);
+
+    return named && read.success && range > 1 ? [{ ...named, average: read.data.AverageRating, range }] : [];
+  });
+
+const insights = (row: HTMLElement, stats: any, labels: Record<string, RatingLabel> | null) => {
+  const recommend = recommendOf(stats);
+
+  if (recommend) {
+    appendStat(row, `${recommend.pct}%`, 'recommend');
     // SAFETY: appendStat just appended its cell, a <div>, as the row's last child.
-    (row.lastElementChild as HTMLElement).title = `${addCommas(recommended)} of ${addCommas(recommendTotal)} recommend it`;
+    (row.lastElementChild as HTMLElement).title = `${addCommas(recommend.recommended)} of ${addCommas(recommend.total)} recommend it`;
   }
 
   // Secondary ratings (effect, tolerability…) as two small bar tables, a row
@@ -389,17 +434,12 @@ const insights = (row: HTMLElement, stats: any, labels: Record<string, RatingLab
   // like a rating, except Passform (fit), best in the middle: a dot, never lagging.
   const overall = Number(stats.AverageOverallRating) || 0;
 
-  const rows = (stats.SecondaryRatingsAveragesOrder || []).flatMap((id: string) => {
-    const read = SECONDARY_AVERAGE.safeParse(stats.SecondaryRatingsAverages?.[id]);
-    const named = labels?.[id];
-    const range = Number(read.data?.ValueRange);
-
-    if (!named || !read.success || !(range > 1)) return [];
-    const metric = read.data;
+  const rows = secondaryRatings(stats, labels).map((named) => {
+    const { range } = named;
     const centered = /passform/i.test(named.label);
-    const lag = overall && !centered ? overall - metric.AverageRating : 0;
+    const lag = overall && !centered ? overall - named.average : 0;
     const tone = lag >= 1 ? 'neg' : lag >= 0.3 ? 'mid' : null;
-    const at = Math.min(100, Math.max(0, ((metric.AverageRating - 1) / (range - 1)) * 100));
+    const at = Math.min(100, Math.max(0, ((named.average - 1) / (range - 1)) * 100));
 
     const label = el('span', undefined, named.label.split(' / ')[0]);
     label.style.cssText = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
@@ -410,13 +450,13 @@ const insights = (row: HTMLElement, stats: any, labels: Record<string, RatingLab
       ? `position:absolute;top:-2px;left:calc(${at}% - 4px);width:8px;height:8px;border-radius:50%;background:#78716C;box-shadow:0 0 0 2px #FAFAF9`
       : `width:${at}%;height:100%;border-radius:0 2px 2px 0;background:${tone ? toneColor(tone, 44) : '#78716C'}`;
     track.append(mark);
-    const value = el('span', undefined, metric.AverageRating.toFixed(1));
+    const value = el('span', undefined, named.average.toFixed(1));
     value.style.cssText = 'font-weight:700;font-variant-numeric:tabular-nums;color:#1C1917';
     const hover = named.ends ? `${named.label}: 1 = ${named.ends[0]}, ${range} = ${named.ends[1]}` : named.label;
 
     for (const part of [label, track, value]) part.title = hover;
 
-    return [[label, track, value]];
+    return [label, track, value];
   });
 
   if (!rows.length) return null;
@@ -488,18 +528,10 @@ const buildCard = (
     row!.append(aside);
   }, () => {});
 
-  // Each review names the family member it reviews, so the variants rank: by the
-  // page's own variant map, else by their BazaarVoice names less the words all share.
   const values = variants?.();
 
   void reviews.all.then((all) => {
-    const prefix = sharedWords([...new Set(all.map((r) => r.productName ?? ''))]);
-
-    const variationsOf = values?.size
-      ? (r: BvReview) => values.get(r.productId) ?? []
-      : (r: BvReview): [string, string][] => [['Variant', r.productName?.slice(prefix.length).trim() || r.productName || '']];
-
-    const dims = tallyVariationDims(all, { variationsOf, ratingOf: (r) => r.rating });
+    const dims = variantDims(all, values);
 
     if (!dims.length) return;
     const card = renderVariationCard(dims, { animate: true, summarize: { key, text: reviewToText, card: reviewFields } });

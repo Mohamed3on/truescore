@@ -1,10 +1,8 @@
-import { afterHydration, npsStats } from '../shared/utils';
-import { cacheGetMaybe, cacheSetMaybe } from '../shared/cache';
-import { APAC_RATING, extractDecathlonIds, getDecathlonSite } from '../shared/decathlon';
+import { afterHydration } from '../shared/utils';
+import { APAC_RATING, extractDecathlonIds, fetchScore, getDecathlonSite } from '../shared/decathlon';
 import { createThrottledFetcher } from '../shared/throttled-fetch';
 import { setupScoreGrid, containersBySelector } from '../shared/score-grid';
 
-const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
 const throttledFetch = createThrottledFetcher(8);
 const site = getDecathlonSite();
 
@@ -17,33 +15,6 @@ const CONTAINERS = 'ul.product-grid, ul.carousel-slides-wrapper';
 // and ] / [ walk them by score instead.
 const CARD = site.apac ? `[data-testid="producthit-tile-box"]:has(${APAC_RATING})` : `:is(${CONTAINERS}) .product-card`;
 const LINK = 'a[href*="/p/"]';
-
-const fetchScore = async (sku: string, productId: string) => {
-  const key = `nps_score_v2_${productId}`; // v2: scores keep their sign (netScore)
-  const cached = await cacheGetMaybe(key, CACHE_TTL);
-
-  if (cached) return cached.value;
-
-  const res = await throttledFetch(site.statsUrl(sku));
-
-  if (!res.ok) return null;
-  const dist = (await res.json())?.stats?.ratingDistribution ?? [];
-
-  let total = 0, five = 0, one = 0;
-
-  for (const { code, value } of dist) {
-    total += value;
-
-    if (code === '5') five = value;
-
-    if (code === '1') one = value;
-  }
-
-  const result = total ? npsStats(five, one, total) : null;
-  cacheSetMaybe(key, result);
-
-  return result;
-};
 
 // Decathlon lists the same product once per colourway; hide the repeats so the
 // grid ranks distinct products. This is genuinely per-site (one grid does it),
@@ -73,7 +44,7 @@ const scoreFor = (link: Element | null) => {
   if (!ids) return Promise.resolve(null);
   let score = scores.get(ids.productId);
 
-  if (!score) scores.set(ids.productId, (score = fetchScore(ids.sku, ids.productId)));
+  if (!score) scores.set(ids.productId, (score = fetchScore(site, ids.sku, ids.productId, throttledFetch)));
 
   return score;
 };

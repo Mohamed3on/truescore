@@ -1,12 +1,8 @@
 import { afterHydration } from '../shared/utils';
 import { ROSSMANN, setupBazaarvoicePdp } from '../shared/bazaarvoice';
 
-// A product page is `/de/<slug>/p/<EAN>`, and the EAN doubles as the BazaarVoice
-// product id.
-const productIdFromUrl = () => location.pathname.match(/\/p\/(\d{8,})\/?$/)?.[1] ?? null;
-
 setupBazaarvoicePdp(ROSSMANN, {
-  productId: productIdFromUrl,
+  productId: () => ROSSMANN.productIdOf(location.pathname),
   // BazaarVoice's stars under the title. The title block is rendered twice, for
   // phones and for desktops, and CSS shows one: the badge joins the shown one.
   ratingLine: () =>

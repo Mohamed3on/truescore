@@ -1,59 +1,12 @@
-import { addCommas, afterHydration, npsColor, npsStats } from '../shared/utils';
-import { cacheGet, cacheSet, NEG_TTL } from '../shared/cache';
-import { SEARCH_MAX } from '../shared/review-search';
+import { addCommas, afterHydration, npsColor } from '../shared/utils';
 import { buildReviewPanel } from '../shared/review-panel';
-import { APAC_RATING, type DecathlonSite, getDecathlonSite, pageDecathlonIds } from '../shared/decathlon';
+import { APAC_RATING, type DktReview, fetchReviews, fetchStats, fitOf, getDecathlonSite, getScoreFromStats, pageDecathlonIds, reviewToText } from '../shared/decathlon';
 import { setupSpaInjector } from '../shared/spa-injector';
 import { createIslandShell } from '../shared/score-island';
 import { renderScoreBadge } from '../shared/score-grid';
-import { RECENT_REVIEWS } from '../shared/recency';
-
-const CACHE_TTL = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 // Hydration happens once per page load: in-app navigations after it wait for nothing.
 const hydrated = afterHydration();
-const REVIEWS_TTL = 7 * 24 * 60 * 60 * 1000;
-
-// Decathlon hands over a page as large as asked, but big ones fail (500) now and
-// then — a 20,000-review page (25 MB) did — so the full set comes in pages this
-// size, each tried up to three times.
-const REVIEWS_PAGE = 5000;
-
-const fetchStats = async (site: DecathlonSite, sku: string, productId: string) => {
-  const cacheKey = `nps_stats_${productId}`;
-  const cached = await cacheGet(cacheKey, CACHE_TTL);
-
-  if (cached) return cached;
-
-  const res = await fetch(site.statsUrl(sku));
-
-  if (!res.ok) return null;
-  const json = await res.json();
-  const stats = (json?.data ?? json)?.stats ?? null;
-
-  if (stats) cacheSet(cacheKey, stats);
-
-  return stats;
-};
-
-const getScoreFromStats = (stats: any) => {
-  const dist = stats?.ratingDistribution;
-
-  if (!dist?.length) return null;
-  let total = 0, five = 0, one = 0;
-
-  for (const { code, value } of dist) {
-    total += value;
-
-    if (code === '5') five = value;
-
-    if (code === '1') one = value;
-  }
-
-  if (total === 0) return null;
-
-  return npsStats(five, one, total);
-};
 
 // Where each storefront's product page takes the score, the panels (before `before`)
 // and the chip. The Asia-Pacific summary column has no description: there the panels
@@ -132,30 +85,24 @@ const renderInsights = (productInfo: Element, stats: any, before: string) => {
 };
 
 const replaceSizometer = (stats: any) => {
-  const { fitDistribution } = stats;
+  const fit = fitOf(stats);
 
-  if (!fitDistribution?.length) return;
-  const fitTotal = fitDistribution.reduce((s: number, f: any) => s + f.value, 0);
-
-  if (fitTotal === 0) return;
+  if (!fit) return;
 
   if (document.querySelector('.nps-fit')) return;
   const sizometer = document.querySelector('[data-cs-override-id="product_productinfo_sizometer"]');
 
   if (!sizometer) return;
 
-  const labels = ['Too small', 'Slightly small', 'As expected', 'Slightly large', 'Too large'];
   const colors = ['#c62828', '#f57c00', '#2e7d32', '#f57c00', '#c62828'];
-  const asExpected = fitDistribution.find((f: any) => f.code === 'as_expected');
-  const asExpectedPct = asExpected ? Math.round((asExpected.value / fitTotal) * 100) : 0;
+  const { asExpectedPct, total: fitTotal } = fit;
 
   let rowsHtml = '';
 
-  for (let i = 0; i < fitDistribution.length; i++) {
-    const f = fitDistribution[i];
-    const pct = Math.round((f.value / fitTotal) * 100);
+  for (let i = 0; i < fit.rows.length; i++) {
+    const { label, pct } = fit.rows[i];
     rowsHtml += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:3px">
-      <span style="width:100px;flex-shrink:0;font-size:11px;color:#555">${labels[i]}</span>
+      <span style="width:100px;flex-shrink:0;font-size:11px;color:#555">${label}</span>
       <div style="flex:1;height:6px;background:#e0e0e0;border-radius:3px;overflow:hidden">
         <div style="width:${pct}%;height:100%;background:${colors[i]};border-radius:3px;min-width:${pct > 0 ? 2 : 0}px"></div>
       </div>
@@ -205,85 +152,7 @@ const replaceSizometer = (stats: any) => {
   (sizometer as HTMLElement).style.display = 'none';
 };
 
-interface DktReview { rating: number; title: string; body: string; date: string }
-
-const reviewToText = (r: DktReview) => [r.title, r.body].filter(Boolean).join(': ').trim();
-
 const reviewFields = (r: DktReview) => ({ rating: r.rating, title: r.title, body: r.body, meta: r.date });
-
-const fetchJson = async (url: string, tries = 3): Promise<any> => {
-  for (let attempt = 1; ; attempt++) {
-    const res = await fetch(url).catch(() => null);
-
-    if (res?.ok) return res.json().then((json) => json?.data ?? json);
-
-    if (attempt >= tries) throw new Error(`Decathlon reviews ${res?.status ?? 'unreachable'}`);
-    await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
-  }
-};
-
-// Appends the page's reviews not `seen` yet to `into`, each with its 1–5 rating.
-// Rating-only reviews stay in — they count toward the recent gauge even with no
-// prose for the summarizer.
-const addReviews = (json: any, into: DktReview[], seen = new Set<string>()) => {
-  for (const r of json?.reviews ?? []) {
-    const review: DktReview = {
-      rating: Number(r.rating?.code) || 0,
-      title: r.title || '',
-      body: r.comment || '',
-      date: String(r.publisherDate || '').slice(0, 10),
-    };
-
-    const id = String(r.id ?? '') || reviewToText(review);
-
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    into.push(review);
-  }
-
-  return into;
-};
-
-// Newest first: where the route sorts by date, the newest RECENT_REVIEWS in one
-// small request, so the gauge needn't wait; where it can't (the EU shops), the
-// gauge reads the whole set, sorted here. Every review
-// up to SEARCH_MAX for the Sample and the search — its first page at once, the
-// rest when `total` says how many there are. The whole set is kept a week in
-// IndexedDB — only once complete, or a failed page's hole would be served for the
-// week. `v3`: entries were the newest 500 as plain texts before.
-const fetchReviews = (site: DecathlonSite, sku: string, productId: string, total: Promise<number>) => {
-  const cacheKey = `dkt-reviews-v3-${productId}`;
-  const cached: Promise<DktReview[] | null> = cacheGet(cacheKey, (reviews) => (reviews.length ? REVIEWS_TTL : NEG_TTL));
-
-  const all = cached.then(async (hit) => {
-    if (hit) return hit;
-    const first = fetchJson(site.reviewsUrl(sku, REVIEWS_PAGE, 0));
-    const pageCount = Math.ceil(Math.min(await total, SEARCH_MAX) / REVIEWS_PAGE);
-
-    const pages = await Promise.allSettled([
-      first,
-      ...Array.from({ length: pageCount - 1 }, (_, i) => fetchJson(site.reviewsUrl(sku, REVIEWS_PAGE, i + 1))),
-    ]);
-
-    const reviews: DktReview[] = [];
-    const seen = new Set<string>();
-
-    for (const page of pages) if (page.status === 'fulfilled') addReviews(page.value, reviews, seen);
-
-    if (!site.newestFirst) reviews.sort((a, b) => b.date.localeCompare(a.date));
-
-    // Parsed-but-empty tombstones briefly (see the TTL above).
-    if (pages.every((page) => page.status === 'fulfilled')) cacheSet(cacheKey, reviews);
-
-    return reviews;
-  });
-
-  const recent = cached.then((hit) => hit ?? (site.newestFirst
-    ? fetchJson(site.reviewsUrl(sku, RECENT_REVIEWS, 0)).then((json) => addReviews(json, []), () => all)
-    : all));
-
-  return { recent, all };
-};
 
 setupSpaInjector({
   match: () => !!pageDecathlonIds(),
