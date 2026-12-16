@@ -69,6 +69,7 @@ const PROXIED = /(^|\.)(booking|ikea)\.com$/;
 const RELAY = process.env.TRUESCORE_HOME_RELAY || undefined;
 const RELAY_KEY = process.env.TRUESCORE_HOME_RELAY_KEY ?? '';
 
+// Letterboxd comes back signed in as the relay's user, as the extension reads it.
 // Reddit's pages, not its OAuth API, which answers the server's IP.
 const RELAYED = /^((www|old)\.)?reddit\.com$|(^|\.)(letterboxd\.com|ltrbxd\.com|booking\.com|ikea\.com|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de|decathlon\.mt)$/;
 
