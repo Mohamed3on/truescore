@@ -1,13 +1,12 @@
-import { netScore } from '@truescore/gmaps-shared';
 import { z } from 'zod';
 import { cacheGet, cacheSet } from '../shared/cache';
 import { addCommas, el } from '../shared/utils';
 import { adjust, isSample, ratioFromTally } from '../shared/recency';
-import { type SearchReviewFields } from '../shared/review-search';
 import { buildReviewPanel } from '../shared/review-panel';
 import { renderVariationCard, type VarDim } from '../shared/variation-table';
 import { createIslandShell } from '../shared/score-island';
 import { expectMount } from '../shared/breakage';
+import { cardFields, cleanFormatStrip, getRatingPercentages, parseFilteredReview, ratingCount, shareScore, VAR_SEP, type FilteredReview, type Shown } from '../shared/amazon';
 
 const NUMBER_OF_PAGES_TO_PARSE = 10;
 
@@ -22,42 +21,6 @@ const getColorForPercentage = function (pct: number) {
   return { backgroundColor: `hsl(${hue}, 85%, 40%)` };
 };
 
-
-const getRatingPercentages = (root: Document | HTMLElement = document) => {
-  const nodes = root.querySelectorAll('[role="progressbar"][aria-valuenow]');
-
-  const values = Array.from(nodes)
-    .map((el) => parseInt(el.getAttribute('aria-valuenow')!.replace('%', ''), 10))
-    .filter((n) => Number.isFinite(n));
-
-  if (values.length >= 2) return { fiveStars: values[0], oneStars: values[values.length - 1] };
-
-  // Amazon's newer histogram: one link per star row, its share in the aria-label
-  // ("5 stars represent 81% of ratings"), with no progressbar role.
-  const share = (star: string) =>
-    parseInt(root.querySelector(`a[href*="filterByStar=${star}"][aria-label]`)?.getAttribute('aria-label')?.match(/(\d+)\s*%/)?.[1] ?? '0', 10);
-
-  return { fiveStars: share('five_star'), oneStars: share('one_star') };
-};
-
-// Amazon separates variation attributes with an <i class="a-icon-text-separator"> element
-// (e.g. "Size: L | Colour: White / Black"). Serialize the strip to clean text, using a
-// private delimiter between attributes so each "Dimension: value" pair stays whole.
-const VAR_SEP = '•';
-
-const cleanFormatStrip = (el: Element) => {
-  let out = '';
-
-  for (const node of el.childNodes) {
-    out += node.nodeType === Node.TEXT_NODE ? node.textContent ?? '' : VAR_SEP;
-  }
-
-  return out
-    .replaceAll(' Name:', ':')          // some locales label dimensions "Size Name:" etc.
-    .replace(/\s*•\s*/g, VAR_SEP)  // drop whitespace hugging the delimiter
-    .replace(/\s+/g, ' ')
-    .trim();
-};
 
 // Fallback for strips without separator elements: "Color: Space Gray Size: 256 GB".
 // Keys are single tokens; values run until the next key, so multi-word values survive.
@@ -192,8 +155,7 @@ const setTotalRatingsScore = (totalRatingPercentages: { fiveStars: number; oneSt
   const { fiveStars, oneStars } = totalRatingPercentages;
 
   const scorePercentage = fiveStars - oneStars;
-  const total = parseInt(numOfRatings);
-  const calculatedScore = netScore(Math.round(total * (scorePercentage / 100)), total);
+  const calculatedScore = shareScore(fiveStars, oneStars, parseInt(numOfRatings));
 
   elementToReplace.textContent = ` ${addCommas(calculatedScore)} ratio: (${scorePercentage}%)`;
 
@@ -202,51 +164,12 @@ const setTotalRatingsScore = (totalRatingPercentages: { fiveStars: number; oneSt
 
 const THREE_DAYS = 3 * 86400000;
 
-// ---- Keyword review search helpers (pure; used by getRatingSummary) ----
-// A review's text in the shopper's language, when Amazon translated it.
-type Shown = { title: string; body: string };
-
-type FilteredReview = { id: string; rating: number; title: string; body: string; verified: boolean; meta: string; format?: string; shown?: Shown };
-
-const pickText = (root: Element, sel: string) => {
-  const node = root.querySelector(sel);
-  // Prefer the original (untranslated) span when Amazon nests one. Without it
-  // (a local review), a title also holds its star rating's alt text, dropped.
-  const original = node?.querySelector('.cr-original-review-content');
-
-  if (original) return original.textContent!.trim();
-
-  return (node?.textContent ?? '').replace(node?.querySelector('.a-icon-alt')?.textContent ?? '', '').trim();
-};
-
 // A review's id, or the start of its text where it has none.
 const reviewId = (review: Element) => review.id || review.querySelector('[data-hook="review-body"]')?.textContent?.trim().slice(0, 80);
-
-const parseFilteredReview = (review: Element): FilteredReview => {
-  const ratingEl = review.querySelector('[data-hook="review-star-rating"], [data-hook="cmps-review-star-rating"]');
-  const format = review.querySelector('a[data-hook="format-strip"]');
-
-  return {
-    id: review.id,
-    rating: parseInt(ratingEl?.textContent?.match(/(\d)(?:\.\d)?/)?.[1] ?? '0', 10),
-    title: pickText(review, '[data-hook="review-title"]'),
-    body: pickText(review, '[data-hook="review-body"]'),
-    verified: !!review.querySelector('[data-hook="avp-badge"]'),
-    meta: review.querySelector('[data-hook="review-date"]')?.textContent?.trim() ?? '',
-    format: format ? cleanFormatStrip(format) : undefined,
-  };
-};
 
 // A review as the search lists it, and as a summary point's reviews show it:
 // stars, date and title, in the shopper's language when Amazon translated it.
 const reviewText = (r: FilteredReview) => [r.title, r.body].filter(Boolean).join(': ');
-
-const cardFields = (r: FilteredReview): SearchReviewFields => ({
-  rating: r.rating,
-  title: r.shown?.title || r.title,
-  body: r.shown?.body || r.body,
-  meta: [r.verified ? '\u2713 Verified' : '', r.meta, r.format?.replaceAll(VAR_SEP, ', ')].filter(Boolean).join(' \u00b7 '),
-});
 
 // The page title goes along as context, so the model knows which product the
 // searched term is a lens on (see keywordSummaryPrompt).
@@ -825,15 +748,9 @@ const getParentASIN = () => {
   const numOfRatingsElement = document.getElementById('acrCustomerReviewLink');
 
   if (!numOfRatingsElement) return;
-  // Grouping separator varies by locale (en "2,370", de "2.370", fr "2 370"),
-  // so strip everything non-digit; only K-abbreviated counts carry a decimal.
-  const countText = numOfRatingsElement.textContent!.match(/\d[\d.,\u00A0\u202F ]*[Kk]?/)?.[0]?.trim();
+  const numOfRatings = ratingCount(numOfRatingsElement.textContent!);
 
-  if (!countText) return;
-
-  const numOfRatings = /[Kk]$/.test(countText)
-    ? Math.round(parseFloat(countText.slice(0, -1).replace(',', '.')) * 1000)
-    : parseInt(countText.replace(/\D/g, ''), 10);
+  if (numOfRatings == null) return;
 
   const cacheASIN = getParentASIN() || productSIN;
   // A rated product always gets the panel.

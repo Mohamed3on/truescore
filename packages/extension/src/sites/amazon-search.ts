@@ -1,9 +1,9 @@
 // Amazon search page - sort by rating score
-import { netScore } from '@truescore/gmaps-shared';
 import { addCommas } from '../shared/utils';
 import { markBestRatios, cycleBestRatios, orderByCssBand } from '../shared/score-grid';
 import { reportMount } from '../shared/breakage';
 import { storeGet, storeSet } from '../shared/cache';
+import { cardRatingEl, gridCards, parsePopover, popoverUrl, RESULT_ITEMS, shareScore } from '../shared/amazon';
 
 const CACHE_KEY = 'amz-rating-cache';
 const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
@@ -23,15 +23,6 @@ const band = (score: number | null) => (score == null ? 1 : score < 0 ? 2 : 0);
 const sortFunction = ([a]: [number | null, Element], [b]: [number | null, Element]) =>
   band(a) - band(b) || (b ?? 0) - (a ?? 0);
 
-const htmlToElement = (html: string) => {
-  const template = document.createElement('template');
-  template.innerHTML = html.trim();
-
-  // SAFETY: Amazon's histogram popover HTML opens with its wrapper element; if it
-  // ever doesn't, querySelector throws into getRatingPercentage's catch.
-  return template.content.firstChild as Element;
-};
-
 const getCache = async () => {
   const cache = (await storeGet(CACHE_KEY)) ?? {};
   const now = Date.now();
@@ -45,30 +36,6 @@ const getCache = async () => {
 
 const saveCache = (cache: any) => storeSet(CACHE_KEY, cache);
 
-const getRatingPercentage = (ratingText: string) => {
-  try {
-    const template = htmlToElement(ratingText);
-
-    const totalReviews = parseInt(
-      template.querySelector('[data-hook="total-review-count"]')?.textContent?.trim().replace(/\D/g, '') || '0', 10
-    );
-
-    const fiveStars = parseInt(
-      template.querySelector('#histogramTable li:first-child .a-section.a-spacing-none.a-text-right')?.textContent?.trim().replace('%', '') || '0', 10
-    );
-
-    const oneStars = parseInt(
-      template.querySelector('#histogramTable li:last-child .a-section.a-spacing-none.a-text-right span:last-child')?.textContent?.trim().replace('%', '') || '0', 10
-    );
-
-    return { fiveStars, oneStars, totalReviews };
-  } catch (e) {
-    console.error('Error parsing rating:', e);
-
-    return { fiveStars: 0, oneStars: 0, totalReviews: 0 };
-  }
-};
-
 // One popover request per ASIN at a time, so overlapping sort passes share it.
 const popovers = new Map<string, Promise<any>>();
 
@@ -77,13 +44,13 @@ const fetchRatings = (productSIN: string) => {
 
   if (!ratings) {
     ratings = fetch(
-      `/gp/customer-reviews/widgets/average-customer-review/popover/ref=dpx_acr_pop_?contextId=dpx&asin=${productSIN}`,
+      popoverUrl(productSIN),
       { method: 'GET', mode: 'cors', credentials: 'include' }
     )
       .then(async (resp) => {
         if (!resp.ok) throw new Error('Failed to fetch ratings');
 
-        return { ...getRatingPercentage(await resp.text()), ts: Date.now() };
+        return { ...parsePopover(await resp.text()), ts: Date.now() };
       })
       .finally(() => popovers.delete(productSIN));
     popovers.set(productSIN, ratings);
@@ -103,8 +70,7 @@ const getRatingScores = async (productSIN: string, elementToReplace: Element, ca
     }
 
     const scorePercentage = ratings.fiveStars - ratings.oneStars;
-    const scoreAbsolute = Math.round(ratings.totalReviews * (scorePercentage / 100));
-    const calculatedScore = netScore(scoreAbsolute, ratings.totalReviews) || 0;
+    const calculatedScore = shareScore(ratings.fiveStars, ratings.oneStars, ratings.totalReviews) || 0;
     elementToReplace.textContent = ` ${addCommas(calculatedScore)} ratio: (${scorePercentage}%)`;
     elementToReplace.setAttribute('data-nps', String(calculatedScore));
     elementToReplace.setAttribute('data-nps-ratio', String(scorePercentage));
@@ -139,11 +105,7 @@ let latestSort = 0;
 
 const sortAmazonResults = async () => {
   const pass = ++latestSort;
-  // Browse/promo pages and brand stores list the same product cards in their own
-  // grids, with the ASIN in `data-csa-c-item-id` or on an inner `[data-asin]`.
-  const items = document.querySelectorAll('.s-result-item[data-asin]:not([data-asin=""]):not(.AdHolder), .dcl-html-grid > [data-csa-c-item-id^="amzn1.asin."], [data-testid="product-grid-container"] > ul > li');
-  const seenASINs = new Set<string>();
-  const seenKeys = new Set<string>();
+  const items = document.querySelectorAll(RESULT_ITEMS);
   const fetchPromises: Promise<[number | null, Element]>[] = [];
   const cache = await getCache();
 
@@ -151,59 +113,15 @@ const sortAmazonResults = async () => {
   // our own dedup removals — host mutations can't interleave with it.
   pauseObs();
 
-  for (const item of items) {
-    // A sponsored carousel is one result slot whose cards are result items too.
-    // Only the slots are results: a carousel card that claimed an ASIN or a
-    // variant family first would get its organic twin removed.
-    if (item.parentElement?.closest('.s-result-item') || item.querySelector('.s-shopping-adviser')) continue;
+  for (const { item, asin, ratingEl, duplicate } of gridCards(items, (item) => cardRatingEl(item) || ratingEls.get(item) || null)) {
+    if (duplicate) { item.remove(); continue; }
 
-    const productSIN = item.getAttribute('data-asin') || item.querySelector('[data-asin]')?.getAttribute('data-asin') ||
-      item.getAttribute('data-csa-c-item-id')?.match(/asin\.([A-Z0-9]{10})/)?.[1];
+    if (!ratingEl) { fetchPromises.push(Promise.resolve([null, item])); continue; }
 
-    if (!productSIN) continue;
-
-    // Already covered by an earlier card: the same listing, or a variant in its swatches.
-    if (seenASINs.has(productSIN)) { item.remove(); continue; }
-
-    const swatchASINs = [...item.querySelectorAll('[data-csa-c-swatch-url]')]
-      .flatMap(el => el.getAttribute('data-csa-c-swatch-url')?.match(/\/dp\/([A-Z0-9]{10})/)?.[1] || []);
-
-    if (swatchASINs.some(a => seenASINs.has(a))) { item.remove(); continue; }
-
-    swatchASINs.forEach(a => seenASINs.add(a));
-    seenASINs.add(productSIN);
-
-    const numberOfRatingsElement =
-      item.querySelector('[data-cy="reviews-block"] a span.a-size-mini') ||
-      item.querySelector('[data-cy="reviews-block"] .a-row.a-size-small a span.a-size-small') ||
-      item.querySelector('.sg-row .a-spacing-top-micro .a-link-normal span.a-size-base') ||
-      item.querySelector('a[href*="#customerReviews"] span.a-size-mini') ||
-      ratingEls.get(item);
-
-    if (!numberOfRatingsElement) { fetchPromises.push(Promise.resolve([null, item])); continue; }
-
-    ratingEls.set(item, numberOfRatingsElement);
-
-    // Fallback dedup: color/style variants Amazon lists as separate ASINs without
-    // swatch metadata. Variants share one review pool, so same brand + identical
-    // review count ⇒ same family. (aria-label count is never rewritten by us.)
-    const reviewCount = parseInt(
-      (numberOfRatingsElement.closest('a')?.getAttribute('aria-label') || '').replace(/\D/g, ''), 10
-    ) || 0;
-
-    const titleKey = (item.querySelector('[data-cy="title-recipe"] h2')?.textContent || '')
-      .toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').trim().split(/\s+/).slice(0, 3).join(' ');
-
-    if (reviewCount >= 20 && titleKey) {
-      const dupKey = `${titleKey}|${reviewCount}`;
-
-      if (seenKeys.has(dupKey)) { item.remove(); continue; }
-
-      seenKeys.add(dupKey);
-    }
+    ratingEls.set(item, ratingEl);
 
     fetchPromises.push(
-      getRatingScores(productSIN, numberOfRatingsElement, cache).then(({ calculatedScore }): [number | null, Element] => [calculatedScore, item])
+      getRatingScores(asin, ratingEl, cache).then(({ calculatedScore }): [number | null, Element] => [calculatedScore, item])
     );
   }
 
