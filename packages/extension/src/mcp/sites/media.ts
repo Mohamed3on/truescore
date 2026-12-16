@@ -174,7 +174,8 @@ const PICKS_WAIT_MS = 1500;
 const crawls = new Map<string, Promise<Record<string, string | number | null>>>();
 
 // A crawl under way in the other worker, marked in the storage they share, so a film read
-// twice is crawled once. The mark expires on its own if its worker dies mid-crawl.
+// twice is crawled once. It names the server process: one left by a restart mid-crawl
+// is ignored, and one left by a worker dying mid-crawl expires on its own.
 const crawlMark = (slug: string) => `mcp_lbx_crawl_${slug}`;
 const CRAWL_MARK_MS = 5 * 60 * 1000;
 
@@ -247,11 +248,11 @@ const letterboxd: McpSite = {
     const runtime = extractRuntime(document);
     const imdbLink = document.querySelector('a[href*="imdb.com/title"]')?.getAttribute('href') || null;
     // Started as the content script starts them: the picks' crawl, then the newest reviews' pages.
-    const elsewhere = !crawls.has(slug) && Boolean(await cacheGet(crawlMark(slug), CRAWL_MARK_MS));
+    const elsewhere = !crawls.has(slug) && (await cacheGet(crawlMark(slug), CRAWL_MARK_MS)) === process.pid;
     const crawling = crawls.has(slug) || elsewhere;
     const found = runtime && !crawling ? findSimilarPicks(slug, runtime, () => {}, new Set()) : null;
 
-    if (found) cacheSet(crawlMark(slug), true);
+    if (found) cacheSet(crawlMark(slug), process.pid);
     const pages = Promise.all(Array.from({ length: LBX_CONFIG.RECENT_RATING_PAGES }, (_, i) => fetchReviewPageText(slug, i + 1, FIRST).catch(() => '')));
 
     const [chart, [imdb]] = await Promise.all([
