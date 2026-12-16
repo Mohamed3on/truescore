@@ -1,6 +1,7 @@
 // What the MCP server's tools return for an Item or a listing, whichever site
 // it is on. `truescore` and `positivePct` are the numbers the extension shows:
-// netScore's score and the net-positive share (5★ minus 1★, of all reviews).
+// netScore's score and the net-positive share (5★ minus 1★, of all reviews);
+// null where the site has no ratings to score (a Reddit thread).
 
 export interface McpReview {
   rating: number;
@@ -15,8 +16,8 @@ export interface McpItem {
   site: string;
   url: string;
   name?: string;
-  truescore: number;
-  positivePct: number;
+  truescore: number | null;
+  positivePct: number | null;
   reviewCount: number;
   // [1★, 2★, 3★, 4★, 5★] when the site gives exact counts.
   stars?: number[];
