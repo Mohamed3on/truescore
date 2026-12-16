@@ -73,3 +73,19 @@ describe('the env session is all of it or none of it', () => {
     expect(mapsSessionHealthy()).toBe(false);
   });
 });
+
+describe('the proactive mint runs every interval', () => {
+  const H = 3_600_000;
+
+  test('a session seeded seconds after the timer started is renewed on the next tick', async () => {
+    // Prod: timer started 00:47:09, boot mint seeded 00:47:15, so the 04:47:09
+    // tick saw 239.9 min < 240 and skipped: the mint ran every 8 h.
+    const { timerMintDue } = await freshModule();
+    expect(timerMintDue(6_000, 4 * H, 4 * H)).toBe(true);
+  });
+
+  test('a reactive mint in the last half interval skips the tick', async () => {
+    const { timerMintDue } = await freshModule();
+    expect(timerMintDue(3 * H, 4 * H, 4 * H)).toBe(false);
+  });
+});

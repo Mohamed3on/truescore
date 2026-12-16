@@ -203,12 +203,17 @@ export function startMintTimer(): void {
 
   const intervalMs = min * 60_000;
   setInterval(() => {
-    // Skip if a reactive mint already refreshed within the interval.
-    if (seededAt && Date.now() - seededAt < intervalMs) return;
-    void renewSession('timer');
+    if (timerMintDue(seededAt, Date.now(), intervalMs)) void renewSession('timer');
   }, intervalMs);
   console.log(`[maps-creds] proactive mint every ${min}min (+ boot)`);
 }
+
+// A tick skips only when a reactive mint landed within the last half interval.
+// Skipping on a whole interval missed by seconds every time: the boot mint seeds a
+// few seconds after the timer starts, so each tick found the session just under an
+// interval old and the mint ran every second tick.
+export const timerMintDue = (seededAt: number | null, now: number, intervalMs: number): boolean =>
+  !seededAt || now - seededAt >= intervalMs / 2;
 
 type MapsCredsStatus = { hasCreds: boolean; healthy: boolean; stale: boolean; seededAt: string | null; ageMinutes: number | null };
 
