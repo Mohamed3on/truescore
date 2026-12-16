@@ -62,15 +62,19 @@ def relayed(url):
 
 
 class Relay(BaseHTTPRequestHandler):
+    # Kept-alive connections spare each fetch a fresh handshake over the tailnet's round trip.
+    protocol_version = "HTTP/1.1"
+
     def do_POST(self):
+        # Read first: an unread body would be taken for the next request on the connection.
+        size = int(self.headers.get("content-length") or 0)
+        body = self.rfile.read(size) if size else None
         if not hmac.compare_digest(self.headers.get("x-relay-key", "").encode(), KEY):
             return self.reply(401, b"bad key")
         url = self.headers.get("x-relay-url", "")
         if not relayed(url):
             return self.reply(403, b"host not relayed")
         headers = {k: v for k, v in json.loads(self.headers.get("x-relay-headers") or "{}").items() if not DROP.match(k)}
-        size = int(self.headers.get("content-length") or 0)
-        body = self.rfile.read(size) if size else None
         method = self.headers.get("x-relay-method", "GET")
         # Redirects are followed by hand, each hop checked against HOSTS like the first.
         for _ in range(MAX_HOPS + 1):
