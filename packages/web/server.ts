@@ -59,7 +59,9 @@ import { z } from 'zod';
 import index from './index.html';
 import login from './login.html';
 import authorizePage from './authorize.html';
-import { handleMcp } from './mcp/server';
+import { GOODREADS_LIBRARY, handleMcp } from './mcp/server';
+import { GR_LIBRARY } from '../extension/src/shared/goodreads-library';
+import { rename } from 'node:fs/promises';
 import { authorize, preflight, register, resourceMetadata, serverMetadata, token } from './mcp/oauth';
 import { errStatus, NoReviews, resolveSubject } from './summary-subject';
 import { answersFor, hasReceipts, jevAvailable, quotingReviews, stanceOfReviews, stancesFor, supportFor } from './jev';
@@ -793,6 +795,21 @@ Bun.serve({
         if (batch.data.list) putList(batch.data.list);
 
         return corsJson({ ok: true, n: batch.data.films.length });
+      },
+      OPTIONS: corsOptions,
+    },
+    // The owner's Goodreads library, sent by the extension from a signed-in book page, for the
+    // MCP server's Goodreads picks to leave out what they've read (see shared/goodreads-picks.ts).
+    '/api/goodreads/library': {
+      POST: async (req) => {
+        const library = GR_LIBRARY.safeParse(await req.json().catch(() => null));
+
+        if (!library.success) return corsJson({ error: 'bad library' }, 400);
+        // Whole or not at all: the worker reads it whenever it changes.
+        await Bun.write(`${GOODREADS_LIBRARY}.tmp`, JSON.stringify({ ...library.data, at: Date.now() }));
+        await rename(`${GOODREADS_LIBRARY}.tmp`, GOODREADS_LIBRARY);
+
+        return corsJson({ ok: true, n: library.data.books.length });
       },
       OPTIONS: corsOptions,
     },

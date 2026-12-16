@@ -1,9 +1,12 @@
 import { netScore } from '@truescore/gmaps-shared';
 import * as z from 'zod/mini';
-import { fetchReviewNodes, getCurrentBookStats, getEmbeddedReviews, makeReviewSearch, recentStatsOf, toReview, useCredentials, type GrReview, type RecentStats } from '../../shared/goodreads';
+import { readFile, stat } from 'node:fs/promises';
+import { fetchReviewNodes, getCurrentBookStats, getEmbeddedReviews, makeReviewSearch, recentStatsOf, toReview, useCredentials, type BookStats, type GrReview, type RecentStats } from '../../shared/goodreads';
+import { GR_LIBRARY } from '../../shared/goodreads-library';
+import { fetchRecentStats, findSimilarPicks as findBetterPicks, getBookShelves, libraryShelving, pickShelf, useViewerShelving } from '../../shared/goodreads-picks';
 import { histogramCounts, IMDB_BREAKDOWN, scoreOf, similarPicks, type Score } from '../../shared/imdb';
 import { calculateCombinedScore, extractRuntime, extractSlugFromUrl, extractYear, fetchImdbRatings, fetchReviewPageText, findSimilarPicks, judgePick, LBX_CONFIG, parseRatings, readRecentReviews, recentBar, tallyPages, throttledFetch } from '../../shared/letterboxd';
-import { couldReach } from '../../shared/better-picks';
+import { couldReach, rankPicks } from '../../shared/better-picks';
 import { cacheGet, cacheSet, storeDel } from '../../shared/cache';
 import { adjust } from '../../shared/recency';
 import { queryTerms, ratingStats } from '../../shared/review-search';
@@ -14,8 +17,8 @@ import type { McpItem, McpReview, McpSearch, McpSite } from '../types';
 // --- Goodreads ---------------------------------------------------------------
 // The book page's own data (all-time stars) and its API key, which runs
 // Goodreads' review endpoint signed out: the newest 100 written reviews, and its
-// full-text search over all of them. Picks need the viewer's shelves, so they stay
-// in the extension.
+// full-text search over all of them. Better picks scan the book's shelf as the
+// extension does, with the owner's shelves and stars from the library it sends.
 
 const reviewOf = (r: GrReview): McpReview => ({ rating: r.rating, text: r.body, date: r.date || undefined });
 
@@ -41,6 +44,77 @@ const starsOf = (workId: string): number[] | undefined => {
   }
 };
 
+// The owner's library as the extension last sent it (see /api/goodreads/library), reread when it changes.
+const LIBRARY_PATH = process.env.TRUESCORE_GR_LIBRARY;
+const SYNCED = z.extend(GR_LIBRARY, { at: z.number() });
+
+type Synced = { mtime: number; library: z.infer<typeof SYNCED> | null };
+
+let synced: Synced = { mtime: -1, library: null };
+
+const syncedLibrary = async () => {
+  const mtime = LIBRARY_PATH ? await stat(LIBRARY_PATH).then((s) => s.mtimeMs, () => 0) : 0;
+
+  if (mtime !== synced.mtime) {
+    const text = mtime ? await readFile(LIBRARY_PATH!, 'utf8').catch(() => '') : '';
+    const parsed = SYNCED.safeParse((() => { try { return JSON.parse(text); } catch { return null; } })());
+    synced = { mtime, library: parsed.success ? parsed.data : null };
+  }
+
+  return synced.library;
+};
+
+const statusNote = (status: string | null) => (status === 'to-read' ? ' (on your Want to Read)' : status === 'reading' ? ' (you’re reading it)' : '');
+
+// Better picks in the book's shelf, as the extension lists them: best adjusted first, the
+// ones that beat this book's adjusted score, without the books the owner has read.
+const goodreadsPicks = async (bookUrl: string, stats: BookStats, recentRatio: number | null): Promise<Record<string, string | number | null>> => {
+  const library = await syncedLibrary();
+  useViewerShelving(library && libraryShelving(library.books));
+  // The shelf caches carry the owner's shelves and stars (see viewerKey): a newer library starts them afresh.
+  const scope = library ? `mcp-${library.at}` : 'anonymous';
+
+  const history = library
+    ? `Books on your Read shelf or that you rated are left out (your library of ${library.books.length} books, as the extension last sent it).`
+    : 'The extension hasn’t sent your library yet, so books you’ve read aren’t left out.';
+
+  const shelves = await getBookShelves(bookUrl);
+  const shelf = shelves.length ? await pickShelf(shelves, scope) : null;
+
+  if (!shelf) return { 'Better picks': shelves.length ? 'No usable shelf for this book.' : 'No shelves found for this book.', 'Better picks history': history };
+
+  const result = await findBetterPicks({
+    originalBookURL: bookUrl,
+    refWorkId: stats.workId,
+    shelf,
+    viewerScope: scope,
+    threshold: adjust(stats.score, recentRatio),
+    refScore: stats.score,
+    refAvgRating: stats.avgRating,
+    refRatingsCount: stats.ratingsCount,
+  });
+
+  const ratios = await Promise.all(result.qualifying.map((pick) => fetchRecentStats(pick.workId).then((r) => r.ratio, () => null)));
+  const ranking = rankPicks({ score: stats.score, ratio: recentRatio }, result.qualifying.map((pick, i) => ({ key: pick.bookId, item: pick, score: pick.score, ratio: ratios[i] })));
+  const shown = ranking.threshold == null ? ranking.ranked : ranking.passed;
+
+  return {
+    'Better picks': shown.map(({ item, adjusted, ratio }) => [
+      `${item.title}${item.author ? ` by ${item.author}` : ''}: ${adjusted == null ? '?' : addCommas(adjusted)}`,
+      ratio == null ? '' : `, recent ${pct(ratio)}`,
+      statusNote(item.status),
+      `, goodreads.com/book/show/${item.bookId}`,
+    ].join('')).join('; ') || 'Nothing on its shelf beats it.',
+    'Better picks shelf': `${shelf} (goodreads.com/shelf/show/${shelf})`,
+    'Better picks judged by': ranking.threshold == null ? 'Nothing: this book’s recent % is unknown, so the picks are unjudged.' : `This book’s adjusted score, ${addCommas(ranking.threshold)}.`,
+    'Better picks history': history,
+  };
+};
+
+// As Letterboxd's: the answer waits this long for the picks, then reports them pending.
+const GR_PICKS_WAIT_MS = 1500;
+const scans = new Map<string, Promise<Record<string, string | number | null>>>();
+
 const goodreads: McpSite = {
   name: 'Goodreads',
   matches: (url) => /(^|\.)goodreads\.com$/.test(url.hostname),
@@ -54,6 +128,16 @@ const goodreads: McpSite = {
     // share, shown as "all-time % → recent %". Without the recent read the page shows
     // only the all-time share, and the all-time score stands in.
     const recentRatio = recent?.ratio ?? null;
+    const book = url.href.replace(/[?#].*$/, '');
+    let scan = scans.get(book);
+
+    if (!scan) {
+      scan = goodreadsPicks(book, stats, recentRatio).catch(() => ({ 'Better picks': 'The shelf scan failed.' }));
+      scans.set(book, scan);
+      scan.finally(() => scans.delete(book));
+    }
+
+    const picks = await Promise.race([scan, new Promise<null>((resolve) => setTimeout(resolve, GR_PICKS_WAIT_MS, null))]);
 
     return {
       site: 'Goodreads',
@@ -74,7 +158,9 @@ const goodreads: McpSite = {
         'All-time net loved %': Math.round(stats.ratio * 100),
         'Newest reviews with stars': recent?.rated ?? null,
         'Written reviews': recent?.total ?? null,
+        ...picks ?? { 'Better picks': 'Still being worked out: the book’s shelf is being read and scored.' },
       },
+      ...!picks && { pending: ['Better picks'] },
     };
   },
   // Goodreads' own search over every review: one call per OR term, a term's count exact.
@@ -164,8 +250,8 @@ const imdb: McpSite = {
 // The film page's script: its ratings chart (a CSI include) with IMDb's votes folded
 // in for the all-time score, adjusted by how the newest ratings run; the newest
 // reviews with prose, which its summary, Ask and search read; and Similar Picks, the
-// films on its most popular list that score higher. The viewer's watched films,
-// ignored picks and minimum year stay in the extension: here nothing is filtered.
+// films on its most popular list that score higher, less the owner's watched films (the
+// relay reads Letterboxd signed in). Ignored picks and the minimum year stay in the extension.
 
 // How long an answer waits for Similar Picks once the rest is in. A film whose neighbours
 // aren't cached yet reads ~1,000 pages for them (a minute or more), so the crawl carries

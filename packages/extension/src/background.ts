@@ -381,6 +381,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // The viewer's Goodreads library, for the server's picks (see shared/goodreads-picks.ts). True once
+  // sent, or with no password to send it with; false on a failed send, so the next page tries again.
+  if (msg?.type === 'grLibrary') {
+    authHeaders()
+      .then((headers) => headers['x-truescore-key']
+        ? fetch(`${TRUESCORE_API_BASE}/api/goodreads/library`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(msg.library) }).then((r) => r.ok)
+        : true)
+      .then(sendResponse, () => sendResponse(false));
+
+    return true;
+  }
+
   // Letterboxd histograms and TrueScores the page had, and the lists its picks came from, passed on for the IPTV app; nothing waits on it.
   if (msg?.type === 'lbxHistograms' || msg?.type === 'lbxList') {
     const body = msg.type === 'lbxList' ? { films: [], list: msg.list } : { films: msg.films };

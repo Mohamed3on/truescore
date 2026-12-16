@@ -7,6 +7,9 @@ import { isMapsUrl, mapsItem, mapsSearch, mapsTopics } from './maps';
 import { mcpAuthed, unauthorized } from './oauth';
 import type { McpItem, McpList, McpSearch } from '../../extension/src/mcp/types';
 
+// The owner's Goodreads library as the extension last sent it (/api/goodreads/library), for the worker's picks.
+export const GOODREADS_LIBRARY = DB_PATH.replace(/\.sqlite$/, '') + '-goodreads-library.json';
+
 // TrueScore as an MCP server (Streamable HTTP, stateless): Claude hands it a
 // URL and gets what the extension shows there. Google Maps runs through the
 // server's own routes (maps.ts); every other site runs the extension's own code
@@ -40,7 +43,7 @@ const MEMORY_CAP = 2.5e9;
 const spawn = (): SitesWorker => {
   // The residential proxy, for the hosts that challenge this server's IP (see the worker),
   // and the file the workers keep the extension's storage in.
-  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '', TRUESCORE_MCP_STORE: DB_PATH.replace(/\.sqlite$/, '') + '-mcp.sqlite' };
+  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '', TRUESCORE_MCP_STORE: DB_PATH.replace(/\.sqlite$/, '') + '-mcp.sqlite', TRUESCORE_GR_LIBRARY: GOODREADS_LIBRARY };
   const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href, { env });
   const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
   let next = 0;
