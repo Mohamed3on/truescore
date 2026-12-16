@@ -28,7 +28,7 @@ const PROXIED = /(^|\.)(booking|ikea)\.com$/;
 // fetches as Chrome. While it's unreachable they fall back to the proxy, or go direct.
 const RELAY = process.env.TRUESCORE_HOME_RELAY || undefined;
 const RELAY_KEY = process.env.TRUESCORE_HOME_RELAY_KEY ?? '';
-const RELAYED = /(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com|mediamarkt\.[a-z.]+|saturn\.de|decathlon\.mt)$/;
+const RELAYED = /(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de|decathlon\.mt)$/;
 let relayCheckedAt = 0;
 let relayUp = false;
 
