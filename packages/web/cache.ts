@@ -78,7 +78,18 @@ export type SearchResult = {
 
 db.run('CREATE TABLE IF NOT EXISTS entries (featureId TEXT PRIMARY KEY, data TEXT NOT NULL)');
 
+// Each place's listing fields (Listable below), written beside its entry so boot
+// builds the index from this small table. It used to json_extract them out of
+// every full entry, reading the whole ~600MB table at each start.
+db.run('CREATE TABLE IF NOT EXISTS listings (featureId TEXT PRIMARY KEY, row TEXT NOT NULL)');
+
+// Any entry write drops its listing; write() then stores the fresh one. Code that
+// predates listings (a rollback) writes only the entry, so the next boot rebuilds
+// that listing instead of serving a stale one.
+db.run('CREATE TRIGGER IF NOT EXISTS entry_written AFTER INSERT ON entries BEGIN DELETE FROM listings WHERE featureId = NEW.featureId; END');
+
 const upsertStmt = db.prepare<void, [string, string]>('INSERT OR REPLACE INTO entries (featureId, data) VALUES (?, ?)');
+const upsertListingStmt = db.prepare<void, [string, string]>('INSERT OR REPLACE INTO listings (featureId, row) VALUES (?, ?)');
 const selectOneStmt = db.prepare<{ data: string }, [string]>('SELECT data FROM entries WHERE featureId = ?');
 
 // Per-place, per-term search matches (cache.terms). A table of their own rather
@@ -91,50 +102,21 @@ const upsertTermStmt = db.prepare<void, [string, string, string, number]>('INSER
 const pruneTermsStmt = db.prepare<void, [number]>('DELETE FROM search_terms WHERE ts < ?');
 let termsPrunedAt = 0;
 
-// Only the /api/places listing fields, projected in sqlite — so building the
-// listing never materialises the full entries (see IndexRow below).
-type IndexProjection = {
-  featureId: string;
-  name: string;
-  canonicalName: string | null;
-  resolvedUrl: string | null;
-  scoreTs: number | null;
-  scorePct: number | null;
-  ratio: number | null;
-  contributedJson: string | null;
-  contributedScoreTs: number | null;
-  lastAccessTs: number | null;
-  histogramJson: string | null;
-  googleReviewCount: number | null;
-  removedJson: string | null;
-};
+// Every entry, with its listing when one was written. Reads only the two keys'
+// indexes and the listings, never an entry's data.
+const selectIndexStmt = db.prepare<{ featureId: string; row: string | null }, []>('SELECT featureId, l.row FROM entries LEFT JOIN listings l USING (featureId)');
 
-const selectIndexStmt = db.prepare<IndexProjection, []>(`
-  SELECT featureId,
-         json_extract(data, '$.name') AS name,
-         json_extract(data, '$.meta.canonicalName') AS canonicalName,
-         json_extract(data, '$.resolvedUrl') AS resolvedUrl,
-         json_extract(data, '$.scoreTs') AS scoreTs,
-         json_extract(data, '$.score.scorePct') AS scorePct,
-         json_extract(data, '$.score.ratio') AS ratio,
-         json_extract(data, '$.contributedScore') AS contributedJson,
-         json_extract(data, '$.contributedScoreTs') AS contributedScoreTs,
-         json_extract(data, '$.lastAccessTs') AS lastAccessTs,
-         json_extract(data, '$.histogram') AS histogramJson,
-         json_extract(data, '$.meta.googleReviewCount') AS googleReviewCount,
-         json_extract(data, '$.meta.removedReviews') AS removedJson
-  FROM entries`);
-
-// json_extract hands back nested objects/arrays as JSON text; a malformed one
-// just drops out of the penalty rather than failing the whole listing.
-const parseJson = <T>(raw: string | null): T | null => {
-  if (!raw) return null;
+// A malformed row reads as missing rather than failing the whole load.
+const parseJson = <T>(raw: string | null | undefined, featureId: string): T | undefined => {
+  if (!raw) return undefined;
 
   try {
-    // SAFETY: each caller names the type persist wrote at its json_extract path.
+    // SAFETY: each caller names the type persist (or the legacy migration) wrote.
     return JSON.parse(raw) as T;
-  } catch {
-    return null;
+  } catch (e) {
+    console.error(`[cache] skip corrupt row ${featureId}:`, e);
+
+    return undefined;
   }
 };
 
@@ -152,8 +134,8 @@ type IndexRow = { name: string; scorePct: number; adjusted: boolean; resolvedUrl
 
 const index = new Map<string, IndexRow | null>();
 
-// What the listing reads off an entry: the full CacheEntry, or the projection
-// above rebuilt into its shape — so both paths go through one toIndexRow.
+// What the listing reads off an entry: the full CacheEntry, or its stored listing
+// (listingOf) — so both paths go through one toIndexRow.
 type ListedScore = Pick<SortStats, 'scorePct' | 'ratio'>;
 
 type Listable = {
@@ -192,15 +174,69 @@ const toIndexRow = (e: Listable): IndexRow | null => {
   };
 };
 
-const rowToIndex = (r: IndexProjection): IndexRow | null => toIndexRow({
-  ...r,
-  score: { scorePct: r.scorePct ?? 0, ratio: r.ratio ?? undefined },
-  contributedScore: parseJson<ListedScore>(r.contributedJson),
-  histogram: parseJson<Histogram>(r.histogramJson),
-  meta: { canonicalName: r.canonicalName, googleReviewCount: r.googleReviewCount, removedReviews: parseJson<RemovedReviews>(r.removedJson) },
+const listedScore = (s: ListedScore | undefined): ListedScore | undefined => s && { scorePct: s.scorePct, ratio: s.ratio };
+
+// Stored rather than the IndexRow itself, so a change to displayScore applies
+// at the next boot without rewriting a row.
+const listingOf = (e: CacheEntry): Listable => ({
+  name: e.name,
+  resolvedUrl: e.resolvedUrl,
+  scoreTs: e.scoreTs,
+  score: listedScore(e.score),
+  contributedScore: listedScore(e.contributedScore),
+  contributedScoreTs: e.contributedScoreTs,
+  lastAccessTs: e.lastAccessTs,
+  histogram: e.histogram,
+  meta: e.meta && { canonicalName: e.meta.canonicalName, googleReviewCount: e.meta.googleReviewCount, removedReviews: e.meta.removedReviews },
 });
 
-for (const row of selectIndexStmt.all()) index.set(row.featureId, rowToIndex(row));
+// A search past its TTL is never served again (searchServable), and its reviews
+// are free to fetch again: ~19MB of review text in prod that nothing reads. Its
+// summary and stance are paid answers, so they stay.
+const withoutExpiredReviews = (e: CacheEntry): CacheEntry => {
+  const expired = Object.entries(e.searches ?? {}).filter(([, s]) => s.reviews?.length && Date.now() - s.ts >= SEARCH_TTL_MS);
+
+  return expired.length
+    ? { ...e, searches: { ...e.searches, ...Object.fromEntries(expired.map(([q, s]) => [q, { ...s, reviews: [] }])) } }
+    : e;
+};
+
+const write = db.transaction((featureId: string, entry: CacheEntry) => {
+  upsertStmt.run(featureId, JSON.stringify(entry));
+  upsertListingStmt.run(featureId, JSON.stringify(listingOf(entry)));
+});
+
+// An entry from before listings existed gets its listing here, once: the one
+// boot that reads every entry in full.
+let backfilled = 0;
+
+db.transaction(() => {
+  for (const { featureId, row } of selectIndexStmt.all()) {
+    const listing = parseJson<Listable>(row, featureId);
+
+    if (listing) {
+      index.set(featureId, toIndexRow(listing));
+      continue;
+    }
+
+    const entry = parseJson<CacheEntry>(selectOneStmt.get(featureId)?.data, featureId);
+
+    if (!entry) continue;
+    const lean = withoutExpiredReviews(entry);
+
+    if (lean === entry) upsertListingStmt.run(featureId, JSON.stringify(listingOf(entry)));
+    else write(featureId, lean);
+    index.set(featureId, toIndexRow(lean));
+    backfilled++;
+  }
+})();
+
+// The backfill's one transaction grows the WAL by every row it rewrote, and a WAL
+// keeps its size until truncated.
+if (backfilled) {
+  db.run('PRAGMA wal_checkpoint(TRUNCATE)');
+  console.log(`[cache] wrote listings for ${backfilled} entries`);
+}
 
 // Map iterates in insertion order, so delete-then-set moves a key to the newest end
 // and the first key is always the least-recently-used one to drop.
@@ -227,21 +263,11 @@ const read = (featureId: string): CacheEntry | undefined => {
     return hit;
   }
 
-  const row = selectOneStmt.get(featureId);
+  const entry = parseJson<CacheEntry>(selectOneStmt.get(featureId)?.data, featureId);
 
-  if (!row) return undefined;
+  if (entry) remember(featureId, entry);
 
-  try {
-    // SAFETY: rows are written only by persist and the legacy migration, from CacheEntry.
-    const entry = JSON.parse(row.data) as CacheEntry;
-    remember(featureId, entry);
-
-    return entry;
-  } catch (e) {
-    console.error(`[cache] skip corrupt row ${featureId}:`, e);
-
-    return undefined;
-  }
+  return entry;
 };
 
 // One-shot migration: legacy JSON file → sqlite. Runs only on a fresh DB so a
@@ -255,7 +281,7 @@ if (index.size === 0) {
       const json = await f.json() as Record<string, CacheEntry>;
 
       const tx = db.transaction((entries: [string, CacheEntry][]) => {
-        for (const [id, entry] of entries) upsertStmt.run(id, JSON.stringify(entry));
+        for (const [id, entry] of entries) write(id, entry);
       });
 
       const list = Object.entries(json);
@@ -269,10 +295,11 @@ if (index.size === 0) {
   }
 }
 
-const persist = (featureId: string, entry: CacheEntry) => {
+const persist = (featureId: string, full: CacheEntry) => {
+  const entry = withoutExpiredReviews(full);
   remember(featureId, entry);
   indexEntry(featureId, entry);
-  upsertStmt.run(featureId, JSON.stringify(entry));
+  write(featureId, entry);
 };
 
 const emptyStat = { totalReviews: 0, trustedReviews: 0, scorePct: 0 };

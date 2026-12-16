@@ -1,4 +1,6 @@
 import { test, expect } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { rmSync } from 'fs';
 import type { Chip } from '@truescore/gmaps-shared';
 import { answerKey, cache, type CacheEntry } from './cache';
 import type { ScoreResult } from './gmaps';
@@ -205,4 +207,42 @@ test('a contribution-only stub lists its contributed score, not a placeholder 0'
   // A stub with no score of any kind has nothing to list.
   await cache.putContribution('stub-2', 'Summary Only', { summary: { verdict: 'x', highlights: [] } });
   expect(cache.all().find((p) => p.featureId === 'stub-2')).toBeUndefined();
+});
+
+test('an expired search drops its reviews on the next write, and keeps its paid summary and stance', async () => {
+  const review = { reviewId: 'r1', stars: 5, reviewerReviewCount: 9, timestamp: 1, text: 'great pho' };
+  const search = (ts: number) => ({ query: 'pho', totalReviews: 1, trustedReviews: 1, scorePct: 100, reviews: [review], ts, summary: { verdict: 'v', highlights: [] }, stance: { praise: 1, complain: 0, mixed: 0, off: 0 }, stances: { r1: 'praise' as const } });
+  await cache.putScore('prune-1', 'P', scrape('prune-1', 10, 10), 10);
+  await cache.putSearch('prune-1', 'pho', search(Date.now() - 8 * 24 * 3600_000));
+  await cache.putSearch('prune-1', 'ramen', { ...search(Date.now()), query: 'ramen' });
+  const { pho, ramen } = cache.get('prune-1')!.searches!;
+  expect(pho).toMatchObject({ reviews: [], summary: { verdict: 'v' }, stance: { praise: 1 }, stances: { r1: 'praise' } });
+  expect(ramen!.reviews).toHaveLength(1);
+});
+
+test('boot lists a place from before listings existed, and writes its listing', () => {
+  // A fresh process on its own db, seeded the old way: an entry with no listing.
+  const path = `${process.env.TRUESCORE_CACHE_DB_PATH}-boot`;
+  const old = new Database(path, { create: true });
+  // What code from before listings writes: the entry alone.
+  const oldWrite = (name: string) => old.run('INSERT OR REPLACE INTO entries VALUES (?, ?)', ['old-1', JSON.stringify({ name, score: scrape('old-1', 30, 30), scoreTs: 1 })]);
+  old.run('CREATE TABLE entries (featureId TEXT PRIMARY KEY, data TEXT NOT NULL)');
+  oldWrite('Old Place');
+
+  const bootListsName = () => {
+    const out = Bun.spawnSync([process.execPath, '-e', "const { cache } = await import('./cache'); console.log(JSON.stringify(cache.all()))"], {
+      cwd: import.meta.dir, env: { ...process.env, TRUESCORE_CACHE_DB_PATH: path },
+    }).stdout.toString().trim().split('\n').at(-1)!;
+
+    return JSON.parse(out).map((p: { name: string }) => p.name);
+  };
+
+  expect(bootListsName()).toEqual(['Old Place']);
+  expect(old.query('SELECT COUNT(*) AS n FROM listings').get()).toEqual({ n: 1 });
+  // After a rollback, old code rewrites the entry: its stored listing must not outlive it.
+  oldWrite('Renamed');
+  expect(bootListsName()).toEqual(['Renamed']);
+  old.close();
+
+  for (const f of [path, `${path}-wal`, `${path}-shm`]) rmSync(f, { force: true });
 });
