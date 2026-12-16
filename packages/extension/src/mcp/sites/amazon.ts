@@ -70,7 +70,14 @@ const amazon: McpSite = {
     const asin = asinOf(url);
 
     if (!asin) throw new Error('No ASIN in that Amazon link');
-    const loaded = await loadPage(url.href).then(() => true, () => false);
+
+    const loaded = await loadPage(url.href).then(() => true, (e: Error) => {
+      // A product the store doesn't sell isn't one without ratings.
+      if (e.message.includes('answered 404')) throw new Error(`${url.hostname} has no product ${asin}`);
+
+      return false;
+    });
+
     const link = loaded ? document.getElementById('acrCustomerReviewLink') : null;
     let total = link ? ratingCount(link.textContent!) : null;
     let { fiveStars, oneStars } = loaded ? getRatingPercentages() : { fiveStars: 0, oneStars: 0 };
