@@ -17,6 +17,7 @@
     "@typesafe-ai/sdk": "^0.6.0",
     "ai": "^7.0.146",
     "happy-dom": "^20.10.6",
+    "linkedom": "^0.18.15",
     "zod": "^4.4.3"
   },
   "devDependencies": {

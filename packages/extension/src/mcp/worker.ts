@@ -2,11 +2,13 @@
 // extension's code expects a page (document, location) and chrome.storage, so
 // this worker registers happy-dom and an in-memory storage, then runs that code
 // unchanged. One request at a time, since the document is shared.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Database } from 'bun:sqlite';
 import { deserialize, serialize } from 'bun:jsc';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import * as PropertySymbol from 'happy-dom/lib/PropertySymbol.js';
-import { BROWSER_UA } from './page';
+import { DOMParser as FastDOMParser } from 'linkedom';
+import { BROWSER_UA, useWindowParser } from './page';
 import type { McpSearch, McpSite } from './types';
 
 // Bun's own fetch and streams: happy-dom's enforce CORS and don't pipe into native streams.
@@ -28,7 +30,7 @@ GlobalRegistrator.register({
 // grew it by gigabytes. The names a parse adds come off the window again.
 const parseFromString = DOMParser.prototype.parseFromString;
 
-DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parameters<typeof parseFromString>) {
+const windowParse = function (this: DOMParser, ...args: Parameters<typeof parseFromString>) {
   // SAFETY: happy-dom keeps each DOMParser's window under this symbol; it is not the global object.
   const window = (this as DOMParser & { [PropertySymbol.window]: object })[PropertySymbol.window];
   const named = new Set(Object.keys(window));
@@ -37,6 +39,23 @@ DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parame
   for (const key of Object.keys(window)) if (!named.has(key)) Reflect.deleteProperty(window, key);
 
   return parsed;
+};
+
+// A Letterboxd read parses ~1,000 pages (Similar Picks), half its CPU in happy-dom; linkedom
+// parses them ~3× faster. Its documents are only read, never joined to the window's, which
+// loadPage alone builds, with happy-dom's parser.
+const FAST_PARSED = /(^|\.)letterboxd\.com$/;
+const fastParser = new FastDOMParser();
+
+// SAFETY: linkedom's documents implement the DOM the extension's readers query (its types are its own).
+const fastParse = fastParser.parseFromString.bind(fastParser) as (...args: Parameters<typeof parseFromString>) => Document;
+
+useWindowParser((html) => windowParse.call(new DOMParser(), html, 'text/html'));
+
+DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parameters<typeof parseFromString>) {
+  if (FAST_PARSED.test(new URL(pageHref()).hostname)) return fastParse(...args);
+
+  return windowParse.apply(this, args);
 };
 
 // Hosts that challenge the server's datacenter IP (Booking's AWS WAF, IKEA's Cloudflare) go through
@@ -86,17 +105,23 @@ const relayFetch = async (request: Request, signal: AbortSignal) => {
   return new Response(res.body, { status: res.status, headers: { 'content-type': res.headers.get('content-type') ?? '' } });
 };
 
+// The page each read is on, for its fetches: a read's background work (Letterboxd's
+// Similar Picks crawl) outlives its answer, while the next read moves the document
+// elsewhere. loadPage's setURL moves the read's page too (below).
+const reading = new AsyncLocalStorage<{ href: string }>();
+const pageHref = () => reading.getStore()?.href ?? location.href;
+
 // A content script's fetch: relative URLs resolve against the page, and a
 // request's referrer goes out as the Referer and Origin the browser would send.
 const pageFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
-  const url = input instanceof Request ? input.url : new URL(String(input), location.href).href;
+  const url = input instanceof Request ? input.url : new URL(String(input), pageHref()).href;
   const headers = new Headers(init.headers);
 
   if (!headers.has('user-agent')) headers.set('user-agent', BROWSER_UA);
 
   // As an English-speaking browser: sites localize by IP otherwise.
   if (!headers.has('accept-language')) headers.set('accept-language', 'en-US,en;q=0.9');
-  const referrer = init.referrer || (url.startsWith(location.origin) ? location.href : '');
+  const referrer = init.referrer || (url.startsWith(new URL(pageHref()).origin) ? pageHref() : '');
 
   if (referrer && !headers.has('referer')) {
     headers.set('referer', referrer);
@@ -178,6 +203,17 @@ Object.assign(globalThis, {
   },
 });
 
+// SAFETY: GlobalRegistrator puts happy-dom's window on the global, with its happyDOM API.
+const { happyDOM } = globalThis as typeof globalThis & { happyDOM: { setURL: (url: string) => void } };
+const setURL = happyDOM.setURL.bind(happyDOM);
+
+happyDOM.setURL = (url) => {
+  setURL(url);
+  const page = reading.getStore();
+
+  if (page) page.href = url;
+};
+
 // After the globals: cache.ts picks its storage when it's imported.
 const { siteFor, SITES } = await import('./sites');
 const { localSearch, queryTerms, ratingStats } = await import('../shared/review-search');
@@ -214,11 +250,11 @@ listen('message', ({ data }: MessageEvent<Op>) => {
       if (!found) throw new Error(`TrueScore doesn't read ${asked.host} on the server. Sites it reads: ${SITES.map((s) => s.name).join(', ')}`);
       const { site, url } = found;
 
-      if (data.op === 'search') return send({ id: data.id, result: await searchRead(site, url, data.query ?? '') });
+      if (data.op === 'search') return send({ id: data.id, result: await reading.run({ href: url.href }, () => searchRead(site, url, data.query ?? '')) });
       const read = data.op === 'list' ? site.list : site.item;
 
       if (!read) throw new Error(`TrueScore can't read ${data.op === 'list' ? 'listings' : 'single items'} on ${site.name}`);
-      send({ id: data.id, result: await read(url) });
+      send({ id: data.id, result: await reading.run({ href: url.href }, () => read(url)) });
     } catch (e) {
       send({ id: data.id, error: e instanceof Error ? e.message : String(e) });
     }

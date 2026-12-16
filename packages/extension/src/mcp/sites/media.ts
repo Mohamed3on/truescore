@@ -4,6 +4,7 @@ import { fetchReviewNodes, getCurrentBookStats, getEmbeddedReviews, makeReviewSe
 import { histogramCounts, IMDB_BREAKDOWN, scoreOf, similarPicks, type Score } from '../../shared/imdb';
 import { calculateCombinedScore, extractRuntime, extractSlugFromUrl, extractYear, fetchImdbRatings, fetchReviewPageText, findSimilarPicks, judgePick, LBX_CONFIG, parseRatings, readRecentReviews, recentBar, tallyPages, throttledFetch } from '../../shared/letterboxd';
 import { couldReach } from '../../shared/better-picks';
+import { cacheGet, cacheSet, storeDel } from '../../shared/cache';
 import { adjust } from '../../shared/recency';
 import { queryTerms, ratingStats } from '../../shared/review-search';
 import { addCommas } from '../../shared/utils';
@@ -166,6 +167,38 @@ const imdb: McpSite = {
 // films on its most popular list that score higher. The viewer's watched films,
 // ignored picks and minimum year stay in the extension: here nothing is filtered.
 
+// How long an answer waits for Similar Picks once the rest is in. A film whose neighbours
+// aren't cached yet reads ~1,000 pages for them (a minute or more), so the crawl carries
+// on in the background, caching each film as it goes, and a later read gets the picks.
+const PICKS_WAIT_MS = 1500;
+const crawls = new Map<string, Promise<Record<string, string | number | null>>>();
+
+// A crawl under way in the other worker, marked in the storage they share, so a film read
+// twice is crawled once. The mark expires on its own if its worker dies mid-crawl.
+const crawlMark = (slug: string) => `mcp_lbx_crawl_${slug}`;
+const CRAWL_MARK_MS = 5 * 60 * 1000;
+
+// The film's own pages go ahead of a crawl's (lower runs sooner): its score is the answer.
+const FIRST = -1;
+
+// A review's full text, kept: it never changes. One try, no retries: Letterboxd answers a burst
+// of these with 429s for seconds, and the review's cut text (~450 characters) stands in.
+const TEXT_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+const fullTextOf = async (url: string): Promise<string> => {
+  const key = `mcp_lbx_text_${url}`;
+  const kept = z.string().safeParse(await cacheGet(key, TEXT_KEEP_MS));
+
+  if (kept.success) return kept.data;
+  const res = await fetch(url, { credentials: 'include' });
+
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  cacheSet(key, text);
+
+  return text;
+};
+
 type Film = { slug: string; name: string; year?: string | null; score: number; fetchFailed?: boolean };
 
 // "★★★½" for a rating on the 10-point scale.
@@ -214,11 +247,15 @@ const letterboxd: McpSite = {
     const runtime = extractRuntime(document);
     const imdbLink = document.querySelector('a[href*="imdb.com/title"]')?.getAttribute('href') || null;
     // Started as the content script starts them: the picks' crawl, then the newest reviews' pages.
-    const found = runtime ? findSimilarPicks(slug, runtime, () => {}, new Set()) : null;
-    const pages = Promise.all(Array.from({ length: LBX_CONFIG.RECENT_RATING_PAGES }, (_, i) => fetchReviewPageText(slug, i + 1).catch(() => '')));
+    const elsewhere = !crawls.has(slug) && Boolean(await cacheGet(crawlMark(slug), CRAWL_MARK_MS));
+    const crawling = crawls.has(slug) || elsewhere;
+    const found = runtime && !crawling ? findSimilarPicks(slug, runtime, () => {}, new Set()) : null;
+
+    if (found) cacheSet(crawlMark(slug), true);
+    const pages = Promise.all(Array.from({ length: LBX_CONFIG.RECENT_RATING_PAGES }, (_, i) => fetchReviewPageText(slug, i + 1, FIRST).catch(() => '')));
 
     const [chart, [imdb]] = await Promise.all([
-      throttledFetch(`/csi/film/${slug}/rating-histogram/`, { credentials: 'include' }).then((r) => r.text()),
+      throttledFetch(`/csi/film/${slug}/rating-histogram/`, { credentials: 'include' }, FIRST).then((r) => r.text()),
       fetchImdbRatings([imdbLink]),
     ]);
 
@@ -232,9 +269,19 @@ const letterboxd: McpSite = {
     const adjusted = adjust(score, recent.ratio);
     const current = imdb ? { score, ratio: recent.ratio, adjusted } : { score, ratio: null, adjusted: null };
 
+    if (!crawling) {
+      const crawl = similarPicksFacts(found, current).catch(() => ({ 'Similar Picks': 'The similar-films crawl failed.' }));
+      crawls.set(slug, crawl);
+
+      crawl.finally(() => {
+        crawls.delete(slug);
+        storeDel(crawlMark(slug));
+      });
+    }
+
     const [reviews, picks] = await Promise.all([
-      readRecentReviews(read.slice(0, LBX_CONFIG.RECENT_REVIEW_PAGES), (u) => throttledFetch(u, { credentials: 'include' }).then((r) => r.text())),
-      similarPicksFacts(found, current),
+      readRecentReviews(read.slice(0, LBX_CONFIG.RECENT_REVIEW_PAGES), fullTextOf),
+      elsewhere ? null : Promise.race([crawls.get(slug)!, new Promise<null>((resolve) => setTimeout(resolve, PICKS_WAIT_MS, null))]),
     ]);
 
     return {
@@ -263,8 +310,9 @@ const letterboxd: McpSite = {
         'Letterboxd ratings ½★–5★': ratings.join(', '),
         'Letterboxd average': document.querySelector('meta[name="twitter:data2"]')?.getAttribute('content') ?? null,
         'Runtime (min)': runtime,
-        ...picks,
+        ...picks ?? { 'Similar Picks': 'Still being worked out: the films similar to this one are being read and scored.' },
       },
+      ...!picks && { pending: ['Similar Picks'] },
     };
   },
 };

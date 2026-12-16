@@ -198,7 +198,11 @@ const build = (sites: string) => {
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, tool(async ({ url, reviews_offset, reviews_limit }) => {
     const u = parseUrl(url);
-    const reading = await keep<McpItem | MapsItem>(`item ${u.href}`, () => isMapsUrl(u) ? mapsItem(u.href) : sitesWorker().post('item', u.href));
+    const key = `item ${u.href}`;
+    const reading = await keep<McpItem | MapsItem>(key, () => isMapsUrl(u) ? mapsItem(u.href) : sitesWorker().post('item', u.href));
+
+    // A reading with facts still coming isn't kept: the next ask gets them.
+    if ('pending' in reading && reading.pending) kept.delete(key);
 
     return JSON.stringify(page(reading, reviews_offset, reviews_limit));
   }));

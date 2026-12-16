@@ -27,6 +27,8 @@ export interface McpItem {
   // Whatever else the extension shows for the Item: sub-ratings, a value-for-money
   // read, per-variant scores, a traveler-type split. Labels as the extension words them.
   facts?: Record<string, string | number | null>;
+  // Facts still being worked out in the background: reading the Item again in a minute or two gets them.
+  pending?: string[];
 }
 
 // A search of an Item's reviews, as the extension's review search runs it: the

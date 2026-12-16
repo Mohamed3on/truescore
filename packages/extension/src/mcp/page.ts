@@ -6,6 +6,14 @@ export const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Apple
 
 interface HappyDomApi { setURL: (url: string) => void }
 
+// The window's own parser, which the document's nodes need: the worker hands it here when
+// it gives DOMParser a faster one whose documents never join the window's.
+let parseForWindow = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+
+export const useWindowParser = (parse: typeof parseForWindow) => {
+  parseForWindow = parse;
+};
+
 export const loadPage = async (url: string) => {
   const res = await fetch(url, { headers: { accept: 'text/html', 'accept-language': 'en-US,en;q=0.9' } });
 
@@ -13,7 +21,7 @@ export const loadPage = async (url: string) => {
   // Without its stylesheets and frames, which nothing reads: happy-dom's parser
   // drops the rest of a page after a <style scoped>, and logs every frame it won't load.
   const html = (await res.text()).replace(/<(style|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
-  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const parsed = parseForWindow(html);
 
   // SAFETY: the worker registers happy-dom's window on the global, which carries its happyDOM API.
   (globalThis as typeof globalThis & { happyDOM: HappyDomApi }).happyDOM.setURL(res.url || url);
