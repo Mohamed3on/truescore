@@ -16,6 +16,11 @@ const ONESHOP = new Set(['mt']);
 // Their rating line, the same on listing tiles and product pages.
 export const APAC_RATING = '[data-testid="productHitReviewStarBox"]';
 
+// The EU shops' listing grid and carousels, their cards, and each card's product link.
+export const EU_CONTAINERS = 'ul.product-grid, ul.carousel-slides-wrapper';
+export const EU_CARD = `:is(${EU_CONTAINERS}) .product-card`;
+export const CARD_LINK = 'a[href*="/p/"]';
+
 export const getDecathlonSite = () => {
   const m = location.hostname.match(/\bdecathlon\.([a-z.]+)$/);
 

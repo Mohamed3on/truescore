@@ -1,6 +1,7 @@
 import { netScore } from '@truescore/gmaps-shared';
 import { cardScores, DM, DOCMORRIS, fetchRatingLabels, fetchReviews, fetchStats, getScoreFromStats, MEDIAMARKT, recommendOf, reviewToText, ROSSMANN, searchTerm, secondaryRatings, variantDims, type BvReview, type BvSite } from '../../shared/bazaarvoice';
 import { dmUnitPrice } from '../../shared/dm';
+import { MM_CARD, MM_RATING, mmCardId } from '../../shared/mediamarkt';
 import { adjust, isSample, recentRatio, RECENT_REVIEWS } from '../../shared/recency';
 import { SAMPLE_MAX } from '../../shared/review-summary';
 import { localSearch, orSearch, queryTerms, ratingStats } from '../../shared/review-search';
@@ -118,6 +119,7 @@ const searchOf = (name: string, bv: BvSite, item: (url: URL) => Promise<McpItem>
 // Listings are capped: the grid scores what the shopper loads, and each card costs a BazaarVoice request.
 const LIST_MAX = 300;
 
+// A card without stars has no id: the grid leaves it unscored.
 interface Card { id: string; name: string; url: string }
 
 // A listing's cards, and how many products it holds in all.
@@ -127,7 +129,7 @@ const scoredList = async (name: string, bv: BvSite, url: URL, { cards, count }: 
   const scoreOf = cardScores(bv);
 
   const items = await Promise.all(cards.slice(0, LIST_MAX).map(async (c) => {
-    const s = await scoreOf(c.id).catch(() => null);
+    const s = c.id ? await scoreOf(c.id).catch(() => null) : null;
 
     return { name: c.name, url: c.url, ...scoreFields(s), reviewCount: s?.total ?? 0 };
   }));
@@ -264,13 +266,50 @@ const docmorrisCards = async (url: URL): Promise<Listing> => {
   return { cards, count: main.nbHits - start * main.hitsPerPage };
 };
 
+// --- MediaMarkt and Saturn: their pages render the grid server-side, 12 cards a page ---
+
+// Each page is a 1.5 MB HTML read through the home relay: a few pages, one at a time.
+const MM_PAGES = 5;
+const MM_PAGE_SIZE = 12;
+
+// The page the URL shows and the few after it, as the grid scores them once the
+// shopper loads more. The first page's state holds how many the listing has.
+const mediamarktCards = async (url: URL): Promise<Listing> => {
+  const start = Math.max(1, Number(url.searchParams.get('page')) || 1);
+  const cards = new Map<string, Card>();
+  let count = 0;
+
+  for (let page = start; page < start + MM_PAGES; page++) {
+    const next = new URL(url);
+
+    next.searchParams.set('page', String(page));
+    const doc = await loadPage(next.href);
+    const before = cards.size;
+
+    if (page === start) count = Number(/"totalProducts":(\d+)/.exec(doc.documentElement.innerHTML)?.[1]) - (start - 1) * MM_PAGE_SIZE;
+
+    for (const card of doc.querySelectorAll(MM_CARD)) {
+      const id = mmCardId(card);
+
+      if (!id || cards.has(id)) continue;
+      cards.set(id, { id: card.querySelector(MM_RATING) ? id : '', name: card.querySelector('h3')?.textContent?.trim() ?? id, url: new URL(card.querySelector('a[href*="/product/"]')?.getAttribute('href') ?? '', url.origin).href });
+    }
+
+    if (cards.size === before || cards.size >= count) break;
+  }
+
+  if (!cards.size) throw new Error('That MediaMarkt page lists no products (a category or search page does)');
+
+  return { cards: [...cards.values()], count: count || cards.size };
+};
+
 const BLOCKED = (shop: string) => `${shop} blocks the server from its listing pages; read its products one by one from their URLs.`;
 
 export const BAZAARVOICE_SITES: McpSite[] = [
   site('dm', ['www.dm.de', 'dm.de'], DM, { unitPrice: dmUnitPrice, list: dmCards }),
   site('DocMorris', ['www.docmorris.de', 'docmorris.de'], DOCMORRIS, { list: docmorrisCards }),
   site('Rossmann', ['www.rossmann.de', 'rossmann.de'], ROSSMANN, { listBlocked: BLOCKED('Rossmann') }),
-  site('MediaMarkt', ['www.mediamarkt.de', 'mediamarkt.de'], MEDIAMARKT, { listBlocked: BLOCKED('MediaMarkt') }),
+  site('MediaMarkt', ['www.mediamarkt.de', 'mediamarkt.de'], MEDIAMARKT, { list: mediamarktCards }),
   // Saturn's reviews are MediaMarkt's, on the same product ids, and its own client is closed: read as MediaMarkt.
-  site('Saturn', ['www.saturn.de', 'saturn.de'], MEDIAMARKT, { listBlocked: BLOCKED('Saturn') }),
+  site('Saturn', ['www.saturn.de', 'saturn.de'], MEDIAMARKT, { list: mediamarktCards }),
 ];

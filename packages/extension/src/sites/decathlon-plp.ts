@@ -1,5 +1,5 @@
 import { afterHydration } from '../shared/utils';
-import { APAC_RATING, extractDecathlonIds, fetchScore, getDecathlonSite } from '../shared/decathlon';
+import { APAC_RATING, CARD_LINK as LINK, EU_CARD, EU_CONTAINERS as CONTAINERS, extractDecathlonIds, fetchScore, getDecathlonSite } from '../shared/decathlon';
 import { createThrottledFetcher } from '../shared/throttled-fetch';
 import { setupScoreGrid, containersBySelector } from '../shared/score-grid';
 
@@ -8,13 +8,10 @@ const site = getDecathlonSite();
 
 if (!site) throw new Error('unsupported locale');
 
-const CONTAINERS = 'ul.product-grid, ul.carousel-slides-wrapper';
-
 // The Asia-Pacific shops' tiles that show a rating. Their grid places each one
 // absolutely, where CSS `order` can't rank it, so there they keep the host's order
 // and ] / [ walk them by score instead.
-const CARD = site.apac ? `[data-testid="producthit-tile-box"]:has(${APAC_RATING})` : `:is(${CONTAINERS}) .product-card`;
-const LINK = 'a[href*="/p/"]';
+const CARD = site.apac ? `[data-testid="producthit-tile-box"]:has(${APAC_RATING})` : EU_CARD;
 
 // Decathlon lists the same product once per colourway; hide the repeats so the
 // grid ranks distinct products. This is genuinely per-site (one grid does it),

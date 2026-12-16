@@ -41,7 +41,7 @@ PORT = int(os.environ.get("RELAY_PORT", "8787"))
 HOSTS = re.compile(
     r"(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com"
     r"|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de"
-    r"|decathlon\.(mt|de|fr|es|it|nl|be|at|ch|pl|pt|co\.uk|ie|se|dk|fi|cz|sk|hu|ro|hr|si|gr))$"
+    r"|decathlon\.(mt|de|fr|es|it|nl|be|at|ch|lu|pl|pt|co\.uk|ie|se|dk|fi|cz|sk|hu|ro|hr|si|gr|bg|lt|lv|ee))$"
 )
 MAX_HOPS = 5
 # The impersonation sets these to match its own Chrome; the caller's would contradict it.

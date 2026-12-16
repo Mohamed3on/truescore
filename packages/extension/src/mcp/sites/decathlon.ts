@@ -1,4 +1,4 @@
-import { type DecathlonSite, extractDecathlonIds, fetchReviews, fetchScore, fetchStats, fitOf, getDecathlonSite, getScoreFromStats, type DktReview } from '../../shared/decathlon';
+import { CARD_LINK, type DecathlonSite, EU_CARD, extractDecathlonIds, fetchReviews, fetchScore, fetchStats, fitOf, getDecathlonSite, getScoreFromStats, pageDecathlonIds, type DktReview } from '../../shared/decathlon';
 import { createThrottledFetcher } from '../../shared/throttled-fetch';
 import * as z from 'zod/mini';
 import { loadPage } from '../page';
@@ -25,11 +25,12 @@ const euLocale = (url: URL) => {
 
 interface HappyDomApi { setURL: (url: string) => void }
 
-// The extension reads its shop and locale off the page: an Asia-Pacific page loads
-// (its HTML answers the server); an EU one is Cloudflare-walled, so only its URL
-// and language are set, which is all the review route needs.
+// The extension reads its shop and locale off the page: an Asia-Pacific or Malta
+// page loads (Malta's through the home relay; its page alone names the model code);
+// an EU one is Cloudflare-walled to the server, so only its URL and language are
+// set, which is all the review route needs.
 const enter = async (url: URL): Promise<DecathlonSite> => {
-  if (APAC.test(url.hostname)) await loadPage(url.href);
+  if (APAC.test(url.hostname) || MALTA.test(url.hostname)) await loadPage(url.href);
   else {
     // SAFETY: the worker registers happy-dom's window on the global, which carries its happyDOM API.
     (globalThis as typeof globalThis & { happyDOM: HappyDomApi }).happyDOM.setURL(url.href);
@@ -53,11 +54,11 @@ const nameOf = async (site: DecathlonSite, sku: string) => {
 };
 
 const item = async (url: URL): Promise<McpItem> => {
-  if (MALTA.test(url.hostname)) throw new Error('Decathlon Malta walls the server off its pages, which alone name a product\'s model code');
-  const ids = extractDecathlonIds(url.href);
-
-  if (!ids) throw new Error('That isn\'t a Decathlon product URL (…/p/…)');
+  if (isList(url)) throw new Error('That isn\'t a Decathlon product URL (…/p/…)');
   const site = await enter(url);
+  const ids = pageDecathlonIds();
+
+  if (!ids) throw new Error('That Decathlon page names no product model');
   const stats = await fetchStats(site, ids.sku, ids.productId);
   const scored = stats && getScoreFromStats(stats);
 
@@ -146,6 +147,7 @@ const apacCards = async (url: URL) => {
   // The grid scores only the tiles that show stars: the rated ones.
   const cards = hits.flatMap((h) => (Number(h.rating) > 0 ? [{
     sku: h.objectID,
+    productId: h.objectID,
     name: String(h[`name_${lang}`] ?? h.name ?? h.objectID),
     url: base + String(h[`url_${lang}`] ?? h.url ?? ''),
   }] : []));
@@ -153,16 +155,57 @@ const apacCards = async (url: URL) => {
   return { cards, count };
 };
 
+// --- EU listings: the server-rendered grid, 40 cards a page (?from=…&size=…) ---
+
+// Each page is a 700 KB HTML read through the home relay, and Cloudflare challenges
+// a quick run of them: a few pages, one at a time.
+const EU_PAGES = 3;
+const EU_PAGE_SIZE = 40;
+
+// The grid's cards from the URL's page on, each product once (the grid hides a
+// colourway's repeats), and the count the filter bar states. Marketplace cards name
+// no model code, so the grid leaves them unscored and they're left out.
+const euCards = async (url: URL) => {
+  const start = Number(url.searchParams.get('from')) || 0;
+  const cards = new Map<string, { sku: string; productId: string; name: string; url: string }>();
+  let count = 0;
+
+  for (let page = 0; page < EU_PAGES; page++) {
+    const next = new URL(url);
+
+    next.searchParams.set('from', String(start + page * EU_PAGE_SIZE));
+    next.searchParams.set('size', String(EU_PAGE_SIZE));
+    const doc = await loadPage(next.href);
+    const links = [...doc.querySelectorAll(`${EU_CARD} ${CARD_LINK}`)];
+
+    if (!page) count = Number(doc.querySelector('.filter-bar__top-info')?.textContent?.replace(/\D/g, '')) || 0;
+
+    for (const card of doc.querySelectorAll(EU_CARD)) {
+      const href = card.querySelector(CARD_LINK)?.getAttribute('href');
+      const ids = href && extractDecathlonIds(href);
+
+      if (!ids || cards.has(ids.productId)) continue;
+      cards.set(ids.productId, { ...ids, name: card.querySelector('h2')?.textContent?.trim() ?? ids.sku, url: new URL(href, url.origin).href });
+    }
+
+    if (links.length < EU_PAGE_SIZE) break;
+  }
+
+  return { cards: [...cards.values()], count: count - start };
+};
+
 const list = async (url: URL): Promise<McpList> => {
-  if (!APAC.test(url.hostname)) throw new Error('Decathlon\'s EU and Malta shops wall the server off their listing pages; read products one by one from their URLs.');
-  const { cards, count } = await apacCards(url);
+  if (MALTA.test(url.hostname)) throw new Error('TrueScore doesn\'t score Decathlon Malta\'s listings; read products one by one from their URLs.');
+  const apac = APAC.test(url.hostname);
+  // Both load the listing's page, whose own language picks the review locale, as on the live page.
+  const { cards, count } = apac ? await apacCards(url) : await euCards(url);
   const site = getDecathlonSite();
 
   if (!site) throw new Error(`TrueScore doesn't read ${url.host}`);
   const throttled = createThrottledFetcher(8);
 
   const items = await Promise.all(cards.slice(0, LIST_MAX).map(async (c) => {
-    const s = await fetchScore(site, c.sku, c.sku, throttled).catch(() => null);
+    const s = await fetchScore(site, c.sku, c.productId, throttled).catch(() => null);
 
     return { name: c.name, url: c.url, ...scoreFields(s), reviewCount: s?.total ?? 0 };
   }));
@@ -171,14 +214,19 @@ const list = async (url: URL): Promise<McpList> => {
     site: 'Decathlon',
     url: url.href,
     items: items.sort((a, b) => (b.truescore ?? -Infinity) - (a.truescore ?? -Infinity)),
-    note: `The rated products${count > LIST_MAX ? ` among the first ${LIST_MAX} of ${count}` : ''}: the grid scores only the tiles showing stars.`,
+    note: apac
+      ? `The rated products${count > LIST_MAX ? ` among the first ${LIST_MAX} of ${count}` : ''}: the grid scores only the tiles showing stars.`
+      : `Decathlon's own products, each once (its colourways hide, as on the grid)${count > EU_PAGES * EU_PAGE_SIZE ? `, from the first ${EU_PAGES * EU_PAGE_SIZE} cards of ${count}; the next page is ?from=${(Number(url.searchParams.get('from')) || 0) + EU_PAGES * EU_PAGE_SIZE}` : ''}.`,
   };
 };
+
+// A Malta product URL (/p/{supermodel}-{attribute}-{slug}.html) carries no model code.
+const isList = (url: URL) => (MALTA.test(url.hostname) ? !url.pathname.startsWith('/p/') : !extractDecathlonIds(url.href));
 
 export const DECATHLON_SITES: McpSite[] = [{
   name: 'Decathlon',
   matches: (url) => /(^|\.)decathlon\.[a-z.]+$/.test(url.hostname) && !/\.decathlon\.(ca|in|com\.br|com\.mx)$/.test(url.hostname),
-  isList: (url) => !extractDecathlonIds(url.href),
+  isList,
   item,
   list,
 }];

@@ -28,7 +28,15 @@ const PROXIED = /(^|\.)(booking|ikea)\.com$/;
 // fetches as Chrome. While it's unreachable they fall back to the proxy, or go direct.
 const RELAY = process.env.TRUESCORE_HOME_RELAY || undefined;
 const RELAY_KEY = process.env.TRUESCORE_HOME_RELAY_KEY ?? '';
-const RELAYED = /(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de|decathlon\.mt)$/;
+
+// Reddit's pages, not its OAuth API, which answers the server's IP.
+const RELAYED = /^((www|old)\.)?reddit\.com$|(^|\.)(letterboxd\.com|ltrbxd\.com|booking\.com|ikea\.com|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de|decathlon\.mt)$/;
+
+// Decathlon's EU shops wall their pages, but not their review API, which stays direct:
+// an item reads up to 15,000 reviews.
+const RELAYED_PAGES = /(^|\.)decathlon\.(de|at|ch|fr|be|lu|es|it|nl|pl|pt|co\.uk|ie|cz|sk|hu|ro|se|dk|fi|hr|si|gr|bg|lt|lv|ee)$/;
+const relayed = (url: URL) => RELAYED.test(url.hostname) || (RELAYED_PAGES.test(url.hostname) && !url.pathname.startsWith('/api/'));
+
 let relayCheckedAt = 0;
 let relayUp = false;
 
@@ -78,7 +86,7 @@ const pageFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const host = new URL(url).hostname;
   const signal = init.signal ?? AbortSignal.timeout(30_000);
 
-  if (RELAY && RELAYED.test(host) && (await relayAnswers())) return relayFetch(new Request(url, { method: init.method, headers, body: init.body }), signal);
+  if (RELAY && relayed(new URL(url)) && (await relayAnswers())) return relayFetch(new Request(url, { method: init.method, headers, body: init.body }), signal);
   const proxy = PROXY && PROXIED.test(host) ? PROXY : undefined;
 
   // Bun's fetch takes a proxy (this package's types are the browser's).
