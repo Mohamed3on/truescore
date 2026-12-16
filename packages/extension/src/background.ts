@@ -2,7 +2,7 @@
 import { TRUESCORE_API_BASE } from './shared/api-base';
 import { CACHE_ENTRY, SCORE_CACHE_PREFIX } from './shared/cache-keys';
 import { createThrottledFetcher } from './shared/throttled-fetch';
-import { histogramCounts, IMDB_BREAKDOWN } from './shared/imdb';
+import { fetchImdbHistograms } from './shared/imdb';
 import { SERVER_SCORE_PORT, type ServerScoreMessage } from './shared/gmaps-bridge-protocol';
 import { getProviderChoice, getReasoningEffort, getTruescorePassword } from './shared/config';
 import { TALLY_PORT, type TallyAsk } from './shared/tally';
@@ -96,41 +96,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 // it's all zeros.
 const imdbFetch = createThrottledFetcher(10);
 
-// The query's answer: a title IMDb doesn't know comes back null, and one that
-// doesn't read as a title is left out like it.
-const IMDB_TITLE = z.object({
-  id: z.string(),
-  aggregateRatingsBreakdown: IMDB_BREAKDOWN,
-});
-
-const IMDB_TITLES = z.object({ data: z.object({ titles: z.array(z.catch(z.nullable(IMDB_TITLE), null)) }) });
-
-const imdbHistograms = async (ids: string[]): Promise<Record<string, number[]> | null> => {
-  try {
-    const r = await imdbFetch('https://caching.graphql.imdb.com/', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-imdb-client-name': 'imdb-web-next-localized' },
-      body: JSON.stringify({
-        query: 'query($ids: [ID!]!) { titles(ids: $ids) { id aggregateRatingsBreakdown { histogram { histogramValues { rating voteCount } } } } }',
-        variables: { ids },
-      }),
-    });
-
-    if (!r.ok) return null;
-    const answer = IMDB_TITLES.safeParse(await r.json());
-
-    if (!answer.success) return null;
-    const histograms: Record<string, number[]> = {};
-
-    for (const title of answer.data.data.titles) {
-      if (title) histograms[title.id] = histogramCounts(title.aggregateRatingsBreakdown);
-    }
-
-    return histograms;
-  } catch {
-    return null;
-  }
-};
+const imdbHistograms = (ids: string[]) => fetchImdbHistograms(ids, imdbFetch);
 
 // Score a place through truescore's own Google session, for a tab that can't fetch
 // Maps reviews itself, then fetch its topic chips. /api/lookup is same-origin

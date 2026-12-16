@@ -31,6 +31,43 @@ export const scoreOf = (histogram: number[] | undefined) => {
 
 export type Score = NonNullable<ReturnType<typeof scoreOf>>;
 
+// The query's answer: a title IMDb doesn't know comes back null, and one that
+// doesn't read as a title is left out like it.
+const IMDB_TITLE = z.object({
+  id: z.string(),
+  aggregateRatingsBreakdown: IMDB_BREAKDOWN,
+});
+
+const IMDB_TITLES = z.object({ data: z.object({ titles: z.array(z.catch(z.nullable(IMDB_TITLE), null)) }) });
+
+// Each title's histogram (index 0 = 1★ … 9 = 10★) by id, in one query; null on failure.
+export const fetchImdbHistograms = async (ids: string[], fetcher: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<Record<string, number[]> | null> => {
+  try {
+    const r = await fetcher('https://caching.graphql.imdb.com/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-imdb-client-name': 'imdb-web-next-localized' },
+      body: JSON.stringify({
+        query: 'query($ids: [ID!]!) { titles(ids: $ids) { id aggregateRatingsBreakdown { histogram { histogramValues { rating voteCount } } } } }',
+        variables: { ids },
+      }),
+    });
+
+    if (!r.ok) return null;
+    const answer = IMDB_TITLES.safeParse(await r.json());
+
+    if (!answer.success) return null;
+    const histograms: Record<string, number[]> = {};
+
+    for (const title of answer.data.data.titles) {
+      if (title) histograms[title.id] = histogramCounts(title.aggregateRatingsBreakdown);
+    }
+
+    return histograms;
+  } catch {
+    return null;
+  }
+};
+
 // Is there something similar that scores as well? A pick has to match this
 // title on both the Score and its ratio, each with the slack a few hundred
 // ratings can't resolve: the Score may trail by SCORE_SLACK of this one's, the

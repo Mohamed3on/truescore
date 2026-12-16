@@ -2,6 +2,8 @@ import { netScore } from '@truescore/gmaps-shared';
 import * as z from 'zod/mini';
 import { fetchReviewNodes, getCurrentBookStats, getEmbeddedReviews, makeReviewSearch, recentStatsOf, toReview, useCredentials, type GrReview, type RecentStats } from '../../shared/goodreads';
 import { histogramCounts, IMDB_BREAKDOWN, scoreOf, similarPicks, type Score } from '../../shared/imdb';
+import { calculateCombinedScore, extractRuntime, extractSlugFromUrl, extractYear, fetchImdbRatings, fetchReviewPageText, findSimilarPicks, judgePick, LBX_CONFIG, parseRatings, readRecentReviews, recentBar, tallyPages, throttledFetch } from '../../shared/letterboxd';
+import { couldReach } from '../../shared/better-picks';
 import { adjust } from '../../shared/recency';
 import { queryTerms, ratingStats } from '../../shared/review-search';
 import { addCommas } from '../../shared/utils';
@@ -157,4 +159,114 @@ const imdb: McpSite = {
   },
 };
 
-export const MEDIA_SITES: McpSite[] = [goodreads, imdb];
+// --- Letterboxd --------------------------------------------------------------
+// The film page's script: its ratings chart (a CSI include) with IMDb's votes folded
+// in for the all-time score, adjusted by how the newest ratings run; the newest
+// reviews with prose, which its summary, Ask and search read; and Similar Picks, the
+// films on its most popular list that score higher. The viewer's watched films,
+// ignored picks and minimum year stay in the extension: here nothing is filtered.
+
+type Film = { slug: string; name: string; year?: string | null; score: number; fetchFailed?: boolean };
+
+// "★★★½" for a rating on the 10-point scale.
+const halfStars = (rating: number) => `${'★'.repeat(Math.floor(rating / 2))}${rating % 2 ? '½' : ''}`;
+const pct = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
+// The films that score higher than the current one, best first, as the extension's Similar Picks list them.
+const similarPicksFacts = async (crawl: ReturnType<typeof findSimilarPicks> | null, current: { score: number; ratio: number | null; adjusted: number | null }): Promise<Record<string, string | number | null>> => {
+  if (!crawl) return { 'Similar Picks': 'No runtime on the film page, so the extension shows no Similar Picks.' };
+  const found = await crawl;
+
+  if (found.error) return { 'Similar Picks': 'The similar-films crawl failed.' };
+  const list = found.listName && found.listLink ? `${found.listName} (letterboxd.com${found.listLink})` : null;
+  const threshold = current.adjusted;
+  // SAFETY: the crawl's candidates are the film rows it builds, each with these fields.
+  const films = (found.films as Film[]).filter((f) => couldReach(threshold, f.score, f.fetchFailed));
+
+  if (threshold == null || !films.length) {
+    return { 'Similar Picks': films.length ? 'Not enough data on this film to compare similar picks.' : 'Nothing similar scores higher.', 'Similar Picks list': list };
+  }
+
+  const bar = recentBar(current.ratio!);
+  const judged = await Promise.all(films.map(async (film, i) => ({ film, ...await judgePick(film, current, threshold, bar, i + 1) })));
+  const picks = judged.filter((j) => j.pick.passes).sort((x, y) => (y.adjusted ?? -Infinity) - (x.adjusted ?? -Infinity));
+
+  return {
+    'Similar Picks': picks.map(({ film, pick, adjusted, observed }) => [
+      `${film.name}${film.year ? ` (${film.year})` : ''}: ${adjusted == null || pick.unresolved ? '?' : addCommas(adjusted)}`,
+      observed == null ? '' : `, recent ${pct(observed)}${observed < bar ? ' (short of this film’s)' : ''}`,
+      `, letterboxd.com/film/${film.slug}/`,
+    ].join('')).join('; ') || 'Nothing similar scores higher.',
+    'Similar Picks list': list,
+    'Similar films that didn’t reach this one': judged.length - picks.length,
+  };
+};
+
+const letterboxd: McpSite = {
+  name: 'Letterboxd',
+  matches: (url) => /(^|\.)letterboxd\.com$/.test(url.hostname),
+  item: async (url): Promise<McpItem> => {
+    const slug = extractSlugFromUrl(url.pathname);
+
+    if (!slug) throw new Error('TrueScore reads Letterboxd film pages (/film/…) only');
+    const filmUrl = `https://letterboxd.com/film/${slug}/`;
+    await loadPage(filmUrl);
+    const runtime = extractRuntime(document);
+    const imdbLink = document.querySelector('a[href*="imdb.com/title"]')?.getAttribute('href') || null;
+    // Started as the content script starts them: the picks' crawl, then the newest reviews' pages.
+    const found = runtime ? findSimilarPicks(slug, runtime, () => {}, new Set()) : null;
+    const pages = Promise.all(Array.from({ length: LBX_CONFIG.RECENT_RATING_PAGES }, (_, i) => fetchReviewPageText(slug, i + 1).catch(() => '')));
+
+    const [chart, [imdb]] = await Promise.all([
+      throttledFetch(`/csi/film/${slug}/rating-histogram/`, { credentials: 'include' }).then((r) => r.text()),
+      fetchImdbRatings([imdbLink]),
+    ]);
+
+    const ratings = parseRatings(new DOMParser().parseFromString(chart, 'text/html'));
+
+    if (!ratings.length) throw new Error(`No ratings on Letterboxd for ${slug}`);
+    // A failed IMDb fetch leaves a Letterboxd-only score, on another scale: no reference for picks.
+    const { score, ratio: allTime } = calculateCombinedScore(ratings, imdb?.imdbScore, imdb?.imdbTotal);
+    const read = await pages;
+    const recent = tallyPages(read);
+    const adjusted = adjust(score, recent.ratio);
+    const current = imdb ? { score, ratio: recent.ratio, adjusted } : { score, ratio: null, adjusted: null };
+
+    const [reviews, picks] = await Promise.all([
+      readRecentReviews(read.slice(0, LBX_CONFIG.RECENT_REVIEW_PAGES), (u) => throttledFetch(u, { credentials: 'include' }).then((r) => r.text())),
+      similarPicksFacts(found, current),
+    ]);
+
+    return {
+      site: 'Letterboxd',
+      url: filmUrl,
+      name: [document.querySelector('h1.headline-1')?.textContent?.trim() || slug, extractYear(document) && `(${extractYear(document)})`].filter(Boolean).join(' '),
+      truescore: adjusted ?? score,
+      positivePct: Math.round((recent.ratio ?? allTime) * 100),
+      reviewCount: ratings.reduce((sum, n) => sum + n, 0) + (imdb?.imdbTotal ?? 0),
+      // Halves round up, as the extension's review cards show them: 4½★ and 5★ on 5, ½★ and 1★ on 1.
+      reviews: reviews.map((r) => ({ rating: Math.round(r.rating / 2), text: r.text, meta: r.rating ? halfStars(r.rating) : 'unrated', date: r.date || undefined })),
+      reviewsNote: [
+        `The newest ${reviews.length} reviews with text on the first ${LBX_CONFIG.RECENT_REVIEW_PAGES} pages of Letterboxd's newest, as the extension's summary, Ask and search read them; stars rounded up to whole ones (meta has the half-stars, rating 0 = unrated).`,
+        adjusted == null
+          ? 'No recent ratings, so the TrueScore is the all-time one.'
+          : `The TrueScore is the all-time score adjusted by the net loved share of the newest ${recent.total} ratings.`,
+      ].join(' '),
+      facts: {
+        'All-time TrueScore': score,
+        'All-time net loved %': Math.round(allTime * 100),
+        'Recent net loved %': recent.ratio == null ? null : Math.round(recent.ratio * 100),
+        'Newest ratings tallied': recent.total,
+        'Net loved': imdb
+          ? '4½–5★ minus ½–1★ (9–10 minus 1–2 on IMDb), over both sites’ ratings'
+          : '4½–5★ minus ½–1★, over Letterboxd’s ratings (IMDb’s didn’t load)',
+        'Letterboxd ratings ½★–5★': ratings.join(', '),
+        'Letterboxd average': document.querySelector('meta[name="twitter:data2"]')?.getAttribute('content') ?? null,
+        'Runtime (min)': runtime,
+        ...picks,
+      },
+    };
+  },
+};
+
+export const MEDIA_SITES: McpSite[] = [goodreads, imdb, letterboxd];
