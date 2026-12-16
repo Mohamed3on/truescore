@@ -509,9 +509,15 @@ export const libraryKey = (title: string, author: string) =>
 
 const SHELF_SLUGS = new Map<string, ShelfStatus>([['read', 'read'], ['to-read', 'to-read'], ['currently-reading', 'reading'], ['did-not-finish', 'dnf']]);
 
-/** One page of My Books (/review/list/<user>?shelf=#ALL#): each book with the viewer's shelf and stars. */
-export const parseLibraryPage = (doc: Document): GrLibrary['books'] =>
-  Array.from(doc.querySelectorAll('tr.review')).flatMap((row) => {
+/**
+ * One page of My Books (/review/list/<user>?shelf=#ALL#): each book with the viewer's shelf and
+ * stars. Throws on any other page (Goodreads' bot check answers 202 with an empty one), which
+ * would otherwise read as an empty library.
+ */
+export const parseLibraryPage = (doc: Document): GrLibrary['books'] => {
+  if (!doc.getElementById('booksBody')) throw new Error('not a My Books page');
+
+  return Array.from(doc.querySelectorAll('tr.review')).flatMap((row) => {
     const link = row.querySelector('td.field.title a[href*="/book/show/"]');
     const id = getBookIdFromURL(link?.getAttribute('href') ?? '');
 
@@ -525,6 +531,7 @@ export const parseLibraryPage = (doc: Document): GrLibrary['books'] =>
       myRating: Number(row.querySelector('td.field.rating .stars')?.getAttribute('data-rating')) || 0,
     }];
   });
+};
 
 /** A shelf row's shelf and stars from the library: its edition, else another edition of it, else none. */
 export const libraryShelving = (books: GrLibrary['books']) => {
