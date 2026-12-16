@@ -1008,7 +1008,8 @@ const syncLibrary = (viewerScope: string, now = false) => {
 
   if (!user) return;
   librarySync = librarySync.then(async () => {
-    const key = `gr_library_synced_${user}`;
+    // v2: v1 marks could stand for an empty library sent off a bot-check page.
+    const key = `gr_library_synced_v2_${user}`;
 
     if (!now && (await cacheGet(key, LIBRARY_SYNC_MS))) return;
     const books: GrLibrary['books'] = [];
