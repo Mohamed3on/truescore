@@ -52,7 +52,6 @@ BIND = os.environ["RELAY_BIND"]
 PORT = int(os.environ.get("RELAY_PORT", "8787"))
 HOSTS = re.compile(
     r"(^|\.)(letterboxd\.com|ltrbxd\.com|reddit\.com|booking\.com|ikea\.com"
-    r"|instagram\.com|cdninstagram\.com|fbcdn\.net"  # bjj-stats' instagram-post photos.py, read logged out
     r"|mediamarkt\.(de|at|nl|be|es|it|ch|pl|hu|pt|se|lu)|saturn\.de"
     r"|decathlon\.(mt|de|fr|es|it|nl|be|at|ch|lu|pl|pt|co\.uk|ie|se|dk|fi|cz|sk|hu|ro|hr|si|gr|bg|lt|lv|ee))$"
 )
