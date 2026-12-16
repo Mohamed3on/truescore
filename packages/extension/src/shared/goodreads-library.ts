@@ -3,6 +3,9 @@ import * as z from 'zod/mini';
 // The viewer's Goodreads library as the extension sends it to the server, for the MCP
 // server's picks (see goodreads-picks.ts); its own module, so the server reads it alone.
 
+// The extension reads at most 50 pages of 100.
+const LIBRARY_MAX = 5000;
+
 const STATUSES = ['read', 'to-read', 'reading', 'dnf', 'other'] as const;
 
 export const GR_LIBRARY = z.object({
@@ -13,7 +16,7 @@ export const GR_LIBRARY = z.object({
     key: z.string(),
     status: z.nullable(z.enum(STATUSES)),
     myRating: z.number(),
-  })),
+  })).check(z.maxLength(LIBRARY_MAX)),
 });
 
 export type GrLibrary = z.infer<typeof GR_LIBRARY>;
