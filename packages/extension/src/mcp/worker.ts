@@ -3,6 +3,7 @@
 // this worker registers happy-dom and an in-memory storage, then runs that code
 // unchanged. One request at a time, since the document is shared.
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import * as PropertySymbol from 'happy-dom/lib/PropertySymbol.js';
 import { BROWSER_UA } from './page';
 import type { McpSearch, McpSite } from './types';
 
@@ -17,6 +18,24 @@ GlobalRegistrator.register({
   url: 'https://truescore.invalid/',
   settings: { disableJavaScriptEvaluation: true, disableJavaScriptFileLoading: true, disableCSSFileLoading: true, disableIframePageLoading: true, handleDisabledFileLoadingAsSuccess: true },
 });
+
+// happy-dom names every element with an id on its window, from any document of that
+// window: a DOMParser document's too, which a browser never does. Each parsed page
+// whose ids were new to the window (a Letterboxd review's, a poster's) stayed
+// reachable from it for the worker's life, ~9 MB a page, so a Similar Picks crawl
+// grew it by gigabytes. The names a parse adds come off the window again.
+const parseFromString = DOMParser.prototype.parseFromString;
+
+DOMParser.prototype.parseFromString = function (this: DOMParser, ...args: Parameters<typeof parseFromString>) {
+  // SAFETY: happy-dom keeps each DOMParser's window under this symbol; it is not the global object.
+  const window = (this as DOMParser & { [PropertySymbol.window]: object })[PropertySymbol.window];
+  const named = new Set(Object.keys(window));
+  const parsed = parseFromString.apply(this, args);
+
+  for (const key of Object.keys(window)) if (!named.has(key)) Reflect.deleteProperty(window, key);
+
+  return parsed;
+};
 
 // Hosts that challenge the server's datacenter IP (Booking's AWS WAF, IKEA's Cloudflare) go through
 // the residential proxy the server hands this worker, when it has one.
