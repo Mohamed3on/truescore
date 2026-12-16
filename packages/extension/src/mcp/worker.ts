@@ -2,6 +2,8 @@
 // extension's code expects a page (document, location) and chrome.storage, so
 // this worker registers happy-dom and an in-memory storage, then runs that code
 // unchanged. One request at a time, since the document is shared.
+import { Database } from 'bun:sqlite';
+import { deserialize, serialize } from 'bun:jsc';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import * as PropertySymbol from 'happy-dom/lib/PropertySymbol.js';
 import { BROWSER_UA } from './page';
@@ -114,11 +116,28 @@ const pageFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
   return nativeFetch(url, bunInit);
 };
 
-// chrome.storage in memory, the least recently written entries dropped past STORED_MAX:
-// the extension's caches keep readings for weeks, and this worker lives as long as the server.
-const STORED_MAX = 400;
-const local = new Map<string, Parameters<typeof structuredClone>[0]>();
-const keysOf = (keys?: string | string[] | null) => (keys == null ? [...local.keys()] : [keys].flat());
+// chrome.storage in a sqlite file the server names (in memory without one), shared by its
+// workers and kept across restarts: the extension's caches keep readings for weeks, so a
+// Letterboxd film's crawl is reused by every later read that meets it. The least recently
+// written entries go past STORED_MAX.
+const STORED_MAX = 20_000;
+const store = new Database(process.env.TRUESCORE_MCP_STORE || ':memory:', { create: true });
+
+store.run('PRAGMA journal_mode = WAL');
+
+store.run('PRAGMA busy_timeout = 5000');
+
+store.run('CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY, value BLOB NOT NULL, at INTEGER NOT NULL)');
+
+store.run('CREATE INDEX IF NOT EXISTS storage_at ON storage (at)');
+
+const readOne = store.query<{ value: Uint8Array }, [string]>('SELECT value FROM storage WHERE key = ?');
+const allKeys = store.query<{ key: string }, []>('SELECT key FROM storage');
+const writeOne = store.query<null, [string, Uint8Array, number]>('INSERT OR REPLACE INTO storage (key, value, at) VALUES (?, ?, ?)');
+const removeOne = store.query<null, [string]>('DELETE FROM storage WHERE key = ?');
+const trim = store.query<null, [number]>('DELETE FROM storage WHERE key IN (SELECT key FROM storage ORDER BY at DESC LIMIT -1 OFFSET ?)');
+const keysOf = (keys?: string | string[] | null) => (keys == null ? allKeys.all().map((r) => r.key) : [keys].flat());
+let writes = 0;
 
 Object.assign(globalThis, {
   fetch: pageFetch,
@@ -139,22 +158,20 @@ Object.assign(globalThis, {
   chrome: {
     storage: {
       local: {
-        get: async (keys?: string | string[] | null) => Object.fromEntries(keysOf(keys).filter((k) => local.has(k)).map((k) => [k, structuredClone(local.get(k))])),
-        set: async (items: Parameters<typeof chrome.storage.local.set>[0]) => {
-          for (const [k, v] of Object.entries(items)) {
-            local.delete(k);
-            local.set(k, structuredClone(v));
-          }
+        get: async (keys?: string | string[] | null) => Object.fromEntries(keysOf(keys).flatMap((k) => {
+          const row = readOne.get(k);
 
-          for (const k of local.keys()) {
-            if (local.size <= STORED_MAX) break;
-            local.delete(k);
-          }
+          return row ? [[k, deserialize(row.value)]] : [];
+        })),
+        set: async (items: Parameters<typeof chrome.storage.local.set>[0]) => {
+          for (const [k, v] of Object.entries(items)) writeOne.run(k, serialize(v, { binaryType: 'nodebuffer' }), Date.now());
+
+          if (++writes % 100 === 0) trim.run(STORED_MAX);
         },
         remove: async (keys: string | string[]) => {
-          for (const k of [keys].flat()) local.delete(k);
+          for (const k of [keys].flat()) removeOne.run(k);
         },
-        getKeys: async () => [...local.keys()],
+        getKeys: async () => keysOf(),
       },
       sync: { get: async () => ({}) },
     },
@@ -186,9 +203,11 @@ const searchRead = async (site: McpSite, url: URL, query: string): Promise<McpSe
 let queue = Promise.resolve();
 
 listen('message', ({ data }: MessageEvent<Op>) => {
+  // Answered at once: the server asks for it on every request, read or not.
+  if (data.op === 'sites') return send({ id: data.id, result: SITES.map((s) => s.name) });
+
   queue = queue.then(async () => {
     try {
-      if (data.op === 'sites') return send({ id: data.id, result: SITES.map((s) => s.name) });
       const asked = new URL(data.url ?? '');
       const found = siteFor(asked);
 

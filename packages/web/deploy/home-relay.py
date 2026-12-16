@@ -19,6 +19,7 @@ TRUESCORE_HOME_RELAY_KEY) and RELAY_BIND (this machine's tailnet IP).
 Runs under launchd: ~/Library/LaunchAgents/com.mohamed.truescore-home-relay.plist.
 """
 
+import gzip
 import hmac
 import json
 import os
@@ -89,6 +90,10 @@ class Relay(BaseHTTPRequestHandler):
 
     def reply(self, status, body, content_type=None, final_url=None):
         self.send_response(status)
+        # Pages go back compressed: a home connection's upload is the slowest leg of a relayed fetch.
+        if len(body) > 1024 and "gzip" in self.headers.get("accept-encoding", ""):
+            body = gzip.compress(body, compresslevel=5)
+            self.send_header("content-encoding", "gzip")
         if content_type:
             self.send_header("content-type", content_type)
         if final_url:

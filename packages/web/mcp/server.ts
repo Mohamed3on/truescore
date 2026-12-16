@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { PROXY_URL } from '../browser';
+import { DB_PATH } from '../db';
 import { isMapsUrl, mapsItem, mapsSearch, mapsTopics } from './maps';
 import { mcpAuthed, unauthorized } from './oauth';
 import type { McpItem, McpList, McpSearch } from '../../extension/src/mcp/types';
@@ -20,18 +21,26 @@ type Answer = Answers[Op];
 
 type Reply = { id: number; result?: Answer; error?: string };
 
-interface SitesWorker { post: <O extends Op>(op: O, url?: string, query?: string) => Promise<Answers[O]> }
+interface SitesWorker {
+  post: <O extends Op>(op: O, url?: string, query?: string) => Promise<Answers[O]>;
+  // Calls sent and not yet answered.
+  busy: () => number;
+}
 
-let worker: SitesWorker | null = null;
+// Each worker reads one site at a time (its document is shared), so a second one keeps
+// a long read (a Letterboxd crawl) from holding every other read behind it.
+const WORKERS = 2;
+const workers: SitesWorker[] = [];
 
 // The most memory this process may reach while the worker reads a site. A read that
 // passes it (a crawl holding hundreds of pages) ends the worker and fails, rather than
 // swapping the whole box to a standstill.
 const MEMORY_CAP = 2.5e9;
 
-const sitesWorker = (): SitesWorker => worker ??= (() => {
-  // The residential proxy, for the hosts that challenge this server's IP (see the worker).
-  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '' };
+const spawn = (): SitesWorker => {
+  // The residential proxy, for the hosts that challenge this server's IP (see the worker),
+  // and the file the workers keep the extension's storage in.
+  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '', TRUESCORE_MCP_STORE: DB_PATH.replace(/\.sqlite$/, '') + '-mcp.sqlite' };
   const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href, { env });
   const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
   let next = 0;
@@ -39,7 +48,8 @@ const sitesWorker = (): SitesWorker => worker ??= (() => {
   // Ends the worker and fails every call on it: the next call starts a fresh one.
   const end = (reason: string) => {
     w.terminate();
-    worker = null;
+
+    if (workers.includes(self)) workers.splice(workers.indexOf(self), 1);
     clearInterval(watch);
 
     for (const call of pending.values()) call.reject(new Error(reason));
@@ -70,21 +80,39 @@ const sitesWorker = (): SitesWorker => worker ??= (() => {
     };
   });
 
-  return {
-    post: async <O extends Op>(op: O, url?: string, query?: string) => {
-      await ready;
+  const self: SitesWorker = {
+    busy: () => pending.size,
+    post: <O extends Op>(op: O, url?: string, query?: string) => {
       const id = ++next;
 
       return new Promise<Answers[O]>((resolve, reject) => {
         // SAFETY: the worker answers call `id` with `op`'s answer (Answers).
         pending.set(id, { resolve: (v) => resolve(v as Answers[O]), reject });
-        w.postMessage({ id, op, url, query });
+        // A worker that fails to start ends, failing this call with it.
+        ready.then(() => w.postMessage({ id, op, url, query }), () => {});
         // A read past this would still hold the worker (it runs one at a time), so it ends too.
         setTimeout(() => pending.has(id) && end('The site took too long to answer'), 150_000);
       });
     },
   };
-})();
+
+  return self;
+};
+
+// An idle worker, a new one while there's room, or else the least busy.
+const sitesWorker = () => {
+  const idle = workers.find((w) => !w.busy());
+
+  if (idle) return idle;
+
+  if (workers.length < WORKERS) {
+    workers.push(spawn());
+
+    return workers.at(-1)!;
+  }
+
+  return workers.reduce((a, b) => (b.busy() < a.busy() ? b : a));
+};
 
 // A reading is kept a few minutes, so paging through its reviews doesn't refetch them.
 const KEEP_MS = 10 * 60 * 1000;
@@ -148,11 +176,17 @@ const LIMIT_ARG = z.number().int().min(1).max(500).default(150).describe('How ma
 const INSTRUCTIONS = `TrueScore replaces inflated star averages with scores from what reviewers actually decided: the net share of 5★ over 1★ reviews ("positivePct", -100..100) and the TrueScore, which weights that share by how many reviewed ("truescore" = net·|net|/total; on Google Maps the TrueScore is the percentage, counted over trusted reviewers only).
 Use truescore_item for one product/place/book/hotel page, truescore_list for a listing, search or category page (it ranks every item on it), truescore_search_reviews to find what reviewers say about a topic, and truescore_maps_topics for a Google Maps place's topics. Reviews come in pages: pass nextReviewsOffset back to read more. Read the reviews yourself to summarize or answer questions about an item.`;
 
-async function sitesNote() {
-  const names = await sitesWorker().post('sites').catch((): string[] => []);
+let note: Promise<string> | undefined;
 
-  return `Sites: Google Maps, ${names.join(', ')}.`;
-}
+// The sites, asked of a worker once.
+const sitesNote = () => note ??= sitesWorker().post('sites').then(
+  (names) => `Sites: Google Maps, ${names.join(', ')}.`,
+  () => {
+    note = undefined;
+
+    return 'Sites: Google Maps.';
+  },
+);
 
 const build = (sites: string) => {
   const server = new McpServer({ name: 'truescore', version: '1.0.0' }, { instructions: `${INSTRUCTIONS}\n${sites}` });
