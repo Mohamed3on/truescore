@@ -24,12 +24,34 @@ interface SitesWorker { post: <O extends Op>(op: O, url?: string, query?: string
 
 let worker: SitesWorker | null = null;
 
+// The most memory this process may reach while the worker reads a site. A read that
+// passes it (a crawl holding hundreds of pages) ends the worker and fails, rather than
+// swapping the whole box to a standstill.
+const MEMORY_CAP = 2.5e9;
+
 const sitesWorker = (): SitesWorker => worker ??= (() => {
   // The residential proxy, for the hosts that challenge this server's IP (see the worker).
   const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '' };
   const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href, { env });
   const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
   let next = 0;
+
+  // Ends the worker and fails every call on it: the next call starts a fresh one.
+  const end = (reason: string) => {
+    w.terminate();
+    worker = null;
+    clearInterval(watch);
+
+    for (const call of pending.values()) call.reject(new Error(reason));
+    pending.clear();
+  };
+
+  const watch = setInterval(() => {
+    if (pending.size && process.memoryUsage.rss() > MEMORY_CAP) {
+      console.error('[mcp-worker] over the memory cap, restarting it');
+      end('That read needed more memory than the server allows');
+    }
+  }, 1000);
 
   const ready = new Promise<void>((resolve, reject) => {
     w.onmessage = ({ data }: MessageEvent<'ready' | Reply>) => {
@@ -43,10 +65,8 @@ const sitesWorker = (): SitesWorker => worker ??= (() => {
 
     w.onerror = (e) => {
       console.error('[mcp-worker]', e.message);
-      worker = null;
       reject(new Error(e.message));
-
-      for (const call of pending.values()) call.reject(new Error('The site reader crashed — try again'));
+      end('The site reader crashed — try again');
     };
   });
 
@@ -59,7 +79,8 @@ const sitesWorker = (): SitesWorker => worker ??= (() => {
         // SAFETY: the worker answers call `id` with `op`'s answer (Answers).
         pending.set(id, { resolve: (v) => resolve(v as Answers[O]), reject });
         w.postMessage({ id, op, url, query });
-        setTimeout(() => pending.delete(id) && reject(new Error('The site took too long to answer')), 150_000);
+        // A read past this would still hold the worker (it runs one at a time), so it ends too.
+        setTimeout(() => pending.has(id) && end('The site took too long to answer'), 150_000);
       });
     },
   };
