@@ -56,6 +56,8 @@ export interface McpList {
   note?: string;
 }
 
+export type McpLookup = { type: 'item'; item: McpItem } | { type: 'list'; list: McpList };
+
 // A site's server-side reading. Readers that need the page call loadPage (page.ts),
 // which loads the URL's HTML into the worker's document and location, as the
 // content script would see them.

@@ -221,6 +221,9 @@ body[data-state="shared"] .session-banner { display: none; }
 .shared-result ol { padding-inline-start: 1.5em; }
 .shared-result ol > li { padding: 10px 0; border-top: 1px solid var(--hairline); }
 .shared-result details li + li { margin-top: 10px; }
+.shared-result details + details { margin-top: 10px; }
+.shared-result dt { font-weight: 500; }
+.shared-result dd { margin: 0 0 8px; color: var(--t2); }
 .shared-result summary { cursor: pointer; }
 
 .places {

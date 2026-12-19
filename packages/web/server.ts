@@ -61,9 +61,9 @@ import { z } from 'zod';
 import index from './index.html';
 import login from './login.html';
 import authorizePage from './authorize.html';
-import { GOODREADS_LIBRARY, handleMcp, readSiteItem } from './mcp/server';
+import { GOODREADS_LIBRARY, handleMcp, readSiteLink } from './mcp/server';
 import { isMapsUrl } from './mcp/maps';
-import { fetchRedditListing, isRedditHost, resolveRedditThread } from '../extension/src/mcp/sites/reddit-thread';
+import { fetchRedditListing, isRedditThreadLink, resolveRedditThread } from '../extension/src/mcp/sites/reddit-thread';
 import type { SharedLookupEvent } from './shared-lookup';
 import { GR_LIBRARY } from '../extension/src/shared/goodreads-library';
 import { rename } from 'node:fs/promises';
@@ -240,10 +240,12 @@ function ndjsonStream<E extends { type: string }>(producer: (write: (event: E) =
 
 const sharedLookup = (url: URL): Response | undefined => {
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) {
-    throw new Error('Share a web link from Google Maps, Reddit or dm.de');
+    throw new Error('Share a link from a site TrueScore supports');
   }
 
-  if (isRedditHost(url)) return ndjsonStream<SharedLookupEvent>(async (write) => {
+  if (isMapsUrl(url)) return;
+
+  if (isRedditThreadLink(url)) return ndjsonStream<SharedLookupEvent>(async (write) => {
     if (!jevAvailable()) throw new Error('Reddit Tally is unavailable right now');
     const threadUrl = await resolveRedditThread(url, (share, init) => fetch(share, { ...init, proxy: PROXY_URL }));
     const thread = threadFromListing(await fetchRedditListing(threadUrl));
@@ -265,16 +267,13 @@ const sharedLookup = (url: URL): Response | undefined => {
     write({ type: 'tally-done' });
   });
 
-  if (url.hostname === 'dm.de' || url.hostname === 'www.dm.de') return ndjsonStream<SharedLookupEvent>(async (write) => {
-    url.protocol = 'https:';
-    url.hostname = 'www.dm.de';
-    url.search = '';
-    url.hash = '';
-    const item = await readSiteItem(url);
-    write({ type: 'item', item: { ...item, reviews: item.reviews.slice(0, 30) } });
-  });
+  return ndjsonStream<SharedLookupEvent>(async (write) => {
+    write({ type: 'shared-pending' });
+    const heartbeat = setInterval(() => write({ type: 'shared-pending' }), 20_000);
+    const reading = await readSiteLink(url).finally(() => clearInterval(heartbeat));
 
-  if (!isMapsUrl(url)) throw new Error('Share a Google Maps place, a Reddit thread or a dm.de product');
+    write(reading.type === 'item' ? { ...reading, item: { ...reading.item, reviews: reading.item.reviews.slice(0, 30) } } : reading);
+  });
 };
 
 // A summary's drafts as the model writes it, at most one per DRAFT_MS: each
@@ -720,7 +719,7 @@ Bun.serve({
           const { url } = z.object({ url: z.string().trim() }).parse(await req.json());
           const parsed = URL.parse(url);
 
-          if (!parsed) throw new Error('Share a web link from Google Maps, Reddit or dm.de');
+          if (!parsed) throw new Error('Share a link from a site TrueScore supports');
           const shared = sharedLookup(parsed);
 
           if (shared) return shared;

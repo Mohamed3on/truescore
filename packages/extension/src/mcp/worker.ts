@@ -149,8 +149,6 @@ const pageFetch = async (input: RequestInfo | URL, init: RequestInit = {}) => {
 const STORED_MAX = 20_000;
 const store = new Database(process.env.TRUESCORE_MCP_STORE || ':memory:', { create: true });
 
-store.run('PRAGMA journal_mode = WAL');
-
 store.run('PRAGMA busy_timeout = 5000');
 
 store.run('CREATE TABLE IF NOT EXISTS storage (key TEXT PRIMARY KEY, value BLOB NOT NULL, at INTEGER NOT NULL)');
@@ -220,7 +218,7 @@ const { siteFor, SITES } = await import('./sites');
 const { localSearch, queryTerms, ratingStats } = await import('../shared/review-search');
 const { netScore } = await import('@truescore/gmaps-shared');
 
-type Op = { id: number; op: 'item' | 'list' | 'search' | 'sites'; url?: string; query?: string };
+type Op = { id: number; op: 'item' | 'list' | 'search' | 'sites' | 'kind'; url?: string; query?: string };
 
 // A search on a site without its own: every review read that holds any of the
 // query's OR terms, scored as the extension's search box scores its matches.
@@ -250,6 +248,8 @@ listen('message', ({ data }: MessageEvent<Op>) => {
 
       if (!found) throw new Error(`TrueScore doesn't read ${asked.host} on the server. Sites it reads: ${SITES.map((s) => s.name).join(', ')}`);
       const { site, url } = found;
+
+      if (data.op === 'kind') return send({ id: data.id, result: site.isList?.(url) || !site.item ? 'list' : 'item' });
 
       if (data.op === 'search') return send({ id: data.id, result: await reading.run({ href: url.href }, () => searchRead(site, url, data.query ?? '')) });
       const read = data.op === 'list' ? site.list : site.item;

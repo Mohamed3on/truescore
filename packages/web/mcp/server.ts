@@ -1,11 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { Database } from 'bun:sqlite';
 import { z } from 'zod';
 import { PROXY_URL } from '../browser';
 import { DB_PATH } from '../db';
 import { isMapsUrl, mapsItem, mapsSearch, mapsTopics } from './maps';
 import { mcpAuthed, unauthorized } from './oauth';
-import type { McpItem, McpList, McpSearch } from '../../extension/src/mcp/types';
+import type { McpItem, McpList, McpLookup, McpSearch } from '../../extension/src/mcp/types';
 
 // The owner's Goodreads library as the extension last sent it (/api/goodreads/library), for the worker's picks.
 export const GOODREADS_LIBRARY = DB_PATH.replace(/\.sqlite$/, '') + '-goodreads-library.json';
@@ -16,7 +17,7 @@ export const GOODREADS_LIBRARY = DB_PATH.replace(/\.sqlite$/, '') + '-goodreads-
 // in a worker (packages/extension/src/mcp), which needs a page and chrome.storage.
 
 // What the worker answers each op with.
-type Answers = { item: McpItem; list: McpList; search: McpSearch; sites: string[] };
+type Answers = { item: McpItem; list: McpList; search: McpSearch; sites: string[]; kind: McpLookup['type'] };
 
 type Op = keyof Answers;
 
@@ -34,6 +35,8 @@ interface SitesWorker {
 // a long read (a Letterboxd crawl) from holding every other read behind it.
 const WORKERS = 2;
 const workers: SitesWorker[] = [];
+const STORE_PATH = DB_PATH.replace(/\.sqlite$/, '') + '-mcp.sqlite';
+let storeReady = false;
 
 // The most memory this process may reach while the worker reads a site. A read that
 // passes it (a crawl holding hundreds of pages) ends the worker and fails, rather than
@@ -41,9 +44,17 @@ const workers: SitesWorker[] = [];
 const MEMORY_CAP = 2.5e9;
 
 const spawn = (): SitesWorker => {
+  // Set WAL once before the workers open their shared database. Two workers
+  // switching a fresh file to WAL at the same time can fail with SQLITE_BUSY.
+  if (!storeReady) {
+    using store = new Database(STORE_PATH, { create: true });
+    store.run('PRAGMA journal_mode = WAL');
+    storeReady = true;
+  }
+
   // The residential proxy, for the hosts that challenge this server's IP (see the worker),
   // and the file the workers keep the extension's storage in.
-  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '', TRUESCORE_MCP_STORE: DB_PATH.replace(/\.sqlite$/, '') + '-mcp.sqlite', TRUESCORE_GR_LIBRARY: GOODREADS_LIBRARY };
+  const env = { ...process.env, TRUESCORE_MCP_PROXY: PROXY_URL ?? '', TRUESCORE_MCP_STORE: STORE_PATH, TRUESCORE_GR_LIBRARY: GOODREADS_LIBRARY };
   const w = new Worker(new URL('../../extension/src/mcp/worker.ts', import.meta.url).href, { env });
   const pending = new Map<number, { resolve: (v: Answer) => void; reject: (e: Error) => void }>();
   let next = 0;
@@ -147,13 +158,21 @@ const keep = <R extends Reading>(key: string, read: () => Promise<R>): Promise<R
   return value;
 };
 
-export const readSiteItem = async (url: URL): Promise<McpItem> => {
+const readSiteItem = async (url: URL): Promise<McpItem> => {
   const key = `item ${url.href}`;
   const item = await keep(key, () => sitesWorker().post('item', url.href));
 
   if (item.pending) kept.delete(key);
 
   return item;
+};
+
+const readSiteList = (url: URL) => keep(`list ${url.href}`, () => sitesWorker().post('list', url.href));
+
+export const readSiteLink = async (url: URL): Promise<McpLookup> => {
+  const type = await sitesWorker().post('kind', url.href);
+
+  return type === 'list' ? { type, list: await readSiteList(url) } : { type, item: await readSiteItem(url) };
 };
 
 const parseUrl = (url: string) => {
@@ -225,7 +244,7 @@ const build = (sites: string) => {
 
     if (isMapsUrl(u)) throw new Error('For Google Maps, look places up one at a time with truescore_item');
 
-    return JSON.stringify(await keep(`list ${u.href}`, () => sitesWorker().post('list', u.href)));
+    return JSON.stringify(await readSiteList(u));
   }));
 
   server.registerTool('truescore_search_reviews', {

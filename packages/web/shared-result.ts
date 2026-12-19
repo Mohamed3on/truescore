@@ -1,8 +1,10 @@
 import { MIN_TALLY_PEOPLE, signedNet, speakersOf, type TitleTally } from '@truescore/gmaps-shared';
-import type { McpItem } from '../extension/src/mcp/types';
+import type { McpItem, McpList } from '../extension/src/mcp/types';
 import type { SharedLookupEvent } from './shared-lookup';
 
 const number = (value: number) => value.toLocaleString();
+
+const counted = (value: number, noun: string) => `${number(value)} ${noun}${value === 1 ? '' : 's'}`;
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -14,17 +16,23 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''): HTMLEle
 function showHeading(root: HTMLElement, title: string, url: string, source: string) {
   const heading = node('h1', title);
   heading.id = 'sharedTitle';
-  const link = node('a', source);
-  link.href = url;
-  root.replaceChildren(heading, link);
+  root.replaceChildren(heading);
+  const parsed = URL.parse(url);
+
+  if (parsed && ['https:', 'http:'].includes(parsed.protocol)) {
+    const link = node('a', source);
+    link.href = parsed.href;
+    root.append(link);
+  }
+
   document.title = `${title} · TrueScore`;
 }
 
-function showProduct(root: HTMLElement, item: McpItem) {
-  showHeading(root, item.name ?? 'dm product', item.url, 'View product on dm.de');
+function showItem(root: HTMLElement, item: McpItem) {
+  showHeading(root, item.name || `${item.site} item`, item.url, `View on ${item.site}`);
   const score = node('p', item.truescore == null ? 'TrueScore unavailable' : `TrueScore ${number(item.truescore)}`);
   score.className = 'shared-score';
-  const reviewCount = `${number(item.reviewCount)} ${item.reviewCount === 1 ? 'review' : 'reviews'}`;
+  const reviewCount = counted(item.reviewCount, 'review');
   const meta = node('p', item.positivePct == null ? reviewCount : `${signedNet(item.positivePct)}% net positive · ${reviewCount}`);
   meta.className = 'shared-meta';
   root.append(score, meta);
@@ -34,12 +42,31 @@ function showProduct(root: HTMLElement, item: McpItem) {
     histogram.className = 'shared-histogram';
     histogram.setAttribute('aria-label', 'Ratings by star');
 
+    const levels = item.stars.length;
     item.stars.toReversed().forEach((count, i) => {
-      const stars = `${5 - i} ${i === 4 ? 'star' : 'stars'}`;
+      const stars = counted(levels - i, 'star');
       histogram.append(node('li', `${stars} · ${number(count)}`));
     });
     root.append(histogram);
   }
+
+  if (item.facts) {
+    const facts = node('dl');
+
+    for (const [label, value] of Object.entries(item.facts)) {
+      if (value != null && value !== '') facts.append(node('dt', label), node('dd', String(value)));
+    }
+
+    if (facts.children.length) {
+      const details = node('details');
+      details.append(node('summary', 'Rating details'), facts);
+      root.append(details);
+    }
+  }
+
+  if (item.pending?.length) root.append(node('p', `Still being calculated · ${item.pending.join(', ')}`));
+
+  if (item.reviewsNote) root.append(node('p', item.reviewsNote));
 
   if (!item.reviews.length) return;
   const reviews = node('details');
@@ -53,8 +80,39 @@ function showProduct(root: HTMLElement, item: McpItem) {
     list.append(entry);
   }
 
-  reviews.append(node('summary', `Read ${item.reviews.length} recent reviews`), list);
+  reviews.append(node('summary', `Read ${counted(item.reviews.length, 'review')}`), list);
   root.append(reviews);
+}
+
+function showListing(root: HTMLElement, reading: McpList) {
+  const reddit = reading.site === 'Reddit';
+  showHeading(root, reddit ? 'Reddit threads' : `${reading.site} results`, reading.url, `View on ${reading.site}`);
+
+  const note = reddit ? 'Posts in Reddit’s order.' : reading.note;
+
+  if (note) root.append(node('p', note));
+
+  if (!reading.items.length) {
+    root.append(node('p', 'No results on this page.'));
+
+    return;
+  }
+
+  const list = node('ol');
+
+  for (const item of reading.items) {
+    const entry = node('li');
+    const link = node('a', item.name);
+    link.href = `?${new URLSearchParams({ url: item.url })}`;
+    const count = counted(item.reviewCount, reddit ? 'comment' : 'review');
+    const summary = item.truescore == null ? count : `TrueScore ${number(item.truescore)} · ${count}`;
+    const meta = node('p', summary);
+    meta.className = 'shared-meta';
+    entry.append(link, meta);
+    list.append(entry);
+  }
+
+  root.append(list);
 }
 
 type Option = Omit<TitleTally, 'reads'>;
@@ -91,7 +149,10 @@ export function drawSharedResult(root: HTMLElement): (event: SharedLookupEvent) 
   return (event) => {
     switch (event.type) {
       case 'item':
-        showProduct(root, event.item);
+        showItem(root, event.item);
+        break;
+      case 'list':
+        showListing(root, event.list);
         break;
       case 'thread':
         title = event.title;

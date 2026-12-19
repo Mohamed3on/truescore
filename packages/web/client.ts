@@ -1404,7 +1404,9 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
     for await (const evt of readNdjson<LookupEvent | SharedLookupEvent>(body)) {
       if (!current()) return;
 
-      if (evt.type === 'item' || evt.type === 'thread') {
+      if (evt.type === 'shared-pending') {
+        if (status.textContent === 'Resolving link…') setStatus('Reading site…');
+      } else if (evt.type === 'item' || evt.type === 'list' || evt.type === 'thread') {
         endPlace();
         result.hidden = true;
         sharedResult.hidden = false;

@@ -4,7 +4,10 @@ const REDDIT_HOSTS = new Set(['reddit.com', 'www.reddit.com', 'old.reddit.com', 
 const THREAD_PATH = /^\/(?:r\/[^/]+\/)?comments\/[a-z\d]+(?:\/|$)/i;
 const SHARE_PATH = /^\/r\/[^/]+\/s\/[a-z\d]+\/?$/i;
 
-export const isRedditHost = (url: URL) => REDDIT_HOSTS.has(url.hostname);
+const SHORT_PATH = /^\/([a-z\d]+)\/?$/i;
+
+export const isRedditThreadLink = (url: URL) => REDDIT_HOSTS.has(url.hostname) &&
+  (url.hostname === 'redd.it' ? SHORT_PATH.test(url.pathname) : THREAD_PATH.test(url.pathname) || SHARE_PATH.test(url.pathname));
 
 // App shares use /s/ links. Follow only Reddit's own redirects and stop at the
 // post URL, before fetching its page. Comment links also resolve to the post.
@@ -12,9 +15,9 @@ export async function resolveRedditThread(input: URL, request: (url: URL, init: 
   let url = new URL(input);
 
   for (let hop = 0; hop < 4; hop++) {
-    if (!isRedditHost(url) || !['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password) break;
+    if (!isRedditThreadLink(url) || !['https:', 'http:'].includes(url.protocol) || url.port || url.username || url.password) break;
 
-    const shortId = url.hostname === 'redd.it' && url.pathname.match(/^\/([a-z\d]+)\/?$/i)?.[1];
+    const shortId = url.hostname === 'redd.it' && SHORT_PATH.exec(url.pathname)?.[1];
     const post = shortId ? `/comments/${shortId}/` : THREAD_PATH.exec(url.pathname)?.[0];
 
     if (post) {
@@ -26,7 +29,6 @@ export async function resolveRedditThread(input: URL, request: (url: URL, init: 
       return thread;
     }
 
-    if (url.hostname === 'redd.it' || !SHARE_PATH.test(url.pathname)) break;
     const share = new URL(url.pathname, 'https://www.reddit.com');
     const response = await request(share, { redirect: 'manual', signal: AbortSignal.timeout(8_000) });
     const next = response.headers.get('location');

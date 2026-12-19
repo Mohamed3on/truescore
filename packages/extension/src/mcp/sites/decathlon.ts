@@ -6,8 +6,8 @@ import { scoreFields, type McpItem, type McpList, type McpReview, type McpSite }
 import { recentFacts } from './bazaarvoice';
 
 // The Asia-Pacific shops' storefront, as shared/decathlon.ts lists them; the rest of decathlon.* is the EU one, but Malta.
-const APAC = /\.decathlon\.(co\.th|sg|my|ph|co\.id|vn|com\.hk|tw|co\.kr|co\.jp|com\.au|com\.kh)$/;
-const MALTA = /\.decathlon\.mt$/;
+const APAC = /(^|\.)decathlon\.(co\.th|sg|my|ph|co\.id|vn|com\.hk|tw|co\.kr|co\.jp|com\.au|com\.kh)$/;
+const MALTA = /(^|\.)decathlon\.mt$/;
 
 // An EU shop's page language, which picks the review route's locale (its own
 // language's reviews first): a path's locale prefix (decathlon.be/fr/…), else the country's language.
@@ -223,9 +223,15 @@ const list = async (url: URL): Promise<McpList> => {
 // A Malta product URL (/p/{supermodel}-{attribute}-{slug}.html) carries no model code.
 const isList = (url: URL) => (MALTA.test(url.hostname) ? !url.pathname.startsWith('/p/') : !extractDecathlonIds(url.href));
 
+const matches = (url: URL) => {
+  const store = /^(?:www\.)?decathlon\.([a-z.]+)$/.exec(url.hostname)?.[1];
+
+  return !!store && (EU_LANGUAGES.has(store) || store === 'co.uk' || store === 'com' || MALTA.test(url.hostname) || APAC.test(url.hostname));
+};
+
 export const DECATHLON_SITES: McpSite[] = [{
   name: 'Decathlon',
-  matches: (url) => /(^|\.)decathlon\.[a-z.]+$/.test(url.hostname) && !/\.decathlon\.(ca|in|com\.br|com\.mx)$/.test(url.hostname),
+  matches,
   isList,
   item,
   list,
