@@ -40,13 +40,11 @@
   </section>
 
   <form id="form">
-    <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="Paste a Google Maps link" required>
+    <input id="url" type="url" inputmode="url" autocomplete="off" aria-label="Link to check" placeholder="Google Maps, Reddit or dm.de link" required>
     <button id="go" type="submit">SCORE</button>
   </form>
   <p class="hint" id="hint">
-    Open Maps, find a place, hit <span class="kbd">Share</span> →
-    <span class="kbd">Copy link</span>, paste above. Works with
-    <code>maps.app.goo.gl</code> and full URLs.
+    Share a Maps place, Reddit thread or dm.de product with <span class="kbd">Check on TrueScore</span>, or paste its link here.
   </p>
 
   <section class="places" id="places" hidden>
@@ -174,7 +172,8 @@
     <ul id="highlights" class="highlights"></ul>
   </section>
 
-  <div id="status" class="status"></div>
+  <section id="sharedResult" class="shared-result" aria-labelledby="sharedTitle" hidden></section>
+  <div id="status" class="status" role="status"></div>
 </main>
 
 <script type="module" src="./client.ts"></script>

@@ -2,6 +2,8 @@ import { renderMarkdown, renderMarkdownInline } from './markdown';
 import { beginPlace, currentPlace, endPlace, type PlaceEpoch } from './place-session';
 import { WEEKDAYS, formatHourLabel, isOpenNow, localHourInTz, slotsOf } from './hours';
 import { DefaultChatTransport } from 'ai';
+import { drawSharedResult } from './shared-result';
+import type { SharedLookupEvent } from './shared-lookup';
 import {
   fetchJson, fetchWithRetry, ndjsonResponse, postJson, postNdjson, readNdjson, runAsk, streamNdjson,
   type AskMessage, type AskSearch, type AskView, type SearchReviews,
@@ -25,6 +27,7 @@ const form = $('form') as HTMLFormElement,
   urlInput = $('url') as HTMLInputElement,
   goBtn = $('go') as HTMLButtonElement,
   result = $('result'),
+  sharedResult = $('sharedResult'),
   status = $('status'),
   askForm = $('askForm') as HTMLFormElement,
   questionInput = $('question') as HTMLInputElement,
@@ -1394,12 +1397,28 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
   // page 1's 20-review guess and jitter back. Progress shows in the status
   // line instead, and the final `score` event does the repaint.
   let provisional = false;
+  const drawShared = drawSharedResult(sharedResult);
+  let tallyPending = false;
 
   try {
-    for await (const evt of readNdjson<LookupEvent>(body)) {
+    for await (const evt of readNdjson<LookupEvent | SharedLookupEvent>(body)) {
       if (!current()) return;
 
-      if (evt.type === 'lookup') {
+      if (evt.type === 'item' || evt.type === 'thread') {
+        endPlace();
+        result.hidden = true;
+        sharedResult.hidden = false;
+        document.body.dataset.state = 'shared';
+        tallyPending = evt.type === 'thread';
+        setStatus(tallyPending ? 'Tallying Reddit comments…' : '');
+        drawShared(evt);
+      } else if (evt.type === 'tally-done') {
+        tallyPending = false;
+        setStatus('');
+        drawShared(evt);
+      } else if (evt.type === 'tally-question' || evt.type === 'tally-option' || evt.type === 'tally-reason') {
+        drawShared(evt);
+      } else if (evt.type === 'lookup') {
         const scoreMs = Date.now() - t0;
         cachedTotal = evt.score.totalReviews;
         renderScore(evt);
@@ -1534,6 +1553,8 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
         throw new Error(evt.error || 'lookup failed');
       }
     }
+
+    if (tallyPending) throw new Error('The Reddit Tally was interrupted. Try again.');
   } finally {
     if (current()) freshnessLabel.classList.remove('rechecking');
   }
@@ -1812,6 +1833,13 @@ form.addEventListener('submit', async (e) => {
   const nextSearch = `?url=${encodeURIComponent(url)}`;
 
   if (location.search !== nextSearch) history.pushState(null, '', nextSearch);
+
+  if (!sharedResult.hidden) {
+    sharedResult.hidden = true;
+    sharedResult.replaceChildren();
+    document.title = DEFAULT_TITLE;
+  }
+
   document.body.dataset.state = 'loading';
   goBtn.disabled = true;
   goBtn.textContent = 'FETCHING';
@@ -1830,14 +1858,15 @@ form.addEventListener('submit', async (e) => {
         await consumeLookupStream(resp.body!, t0, current);
         break;
       } catch (e) {
-        if (!(e instanceof TypeError) || drops === 2 || !current()) throw e;
+        if (!(e instanceof TypeError) || drops === 2 || !current() || document.body.dataset.state === 'shared') throw e;
 
         if (document.hidden) await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
       }
     }
   } catch (e) {
     if (!current()) return;
-    delete document.body.dataset.state;
+
+    if (sharedResult.hidden) delete document.body.dataset.state;
     setStatus(e instanceof Error ? e.message : String(e), true);
   } finally {
     if (current()) resetGoBtn();
@@ -1919,6 +1948,8 @@ function goHome() {
   resetGoBtn();
   delete document.body.dataset.state;
   result.hidden = true;
+  sharedResult.hidden = true;
+  sharedResult.replaceChildren();
   urlInput.value = '';
   setStatus('');
   document.title = DEFAULT_TITLE;

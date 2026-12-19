@@ -1,10 +1,12 @@
 import {
   askViewOf,
   countAnswers,
+  countsInTally,
   MAX_JUDGED,
   questionOf,
   statsForReviews,
   textReviewsFor,
+  threadFromListing,
   type AskMessage,
   type AskRequest,
   type CachedResponse,
@@ -21,7 +23,6 @@ import {
   type HistogramRequest,
   type HistogramResponse,
   type LookupEvent,
-  type LookupRequest,
   type LookupScore,
   type PlacesResponse,
   type ReceiptsRequest,
@@ -44,6 +45,7 @@ import {
 } from '@truescore/gmaps-shared';
 import type { BunRequest, HTMLBundle, Server } from 'bun';
 import { resolvePlace } from './resolve';
+import { PROXY_URL } from './browser';
 import { mapsCredsStatus, mapsSessionHealthy, onThrottledScrape, startMintTimer, renewSession } from './maps-creds';
 import { scorePlace, fetchAllForSearch, type ScoreResult } from './gmaps';
 import { createUIMessageStream, createUIMessageStreamResponse, isStaticToolUIPart } from 'ai';
@@ -59,7 +61,10 @@ import { z } from 'zod';
 import index from './index.html';
 import login from './login.html';
 import authorizePage from './authorize.html';
-import { GOODREADS_LIBRARY, handleMcp } from './mcp/server';
+import { GOODREADS_LIBRARY, handleMcp, readSiteItem } from './mcp/server';
+import { isMapsUrl } from './mcp/maps';
+import { fetchRedditListing, isRedditHost, resolveRedditThread } from '../extension/src/mcp/sites/reddit-thread';
+import type { SharedLookupEvent } from './shared-lookup';
 import { GR_LIBRARY } from '../extension/src/shared/goodreads-library';
 import { rename } from 'node:fs/promises';
 import { authorize, preflight, register, resourceMetadata, serverMetadata, token } from './mcp/oauth';
@@ -232,6 +237,45 @@ function ndjsonStream<E extends { type: string }>(producer: (write: (event: E) =
 
   return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson', ...headers } });
 }
+
+const sharedLookup = (url: URL): Response | undefined => {
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) {
+    throw new Error('Share a web link from Google Maps, Reddit or dm.de');
+  }
+
+  if (isRedditHost(url)) return ndjsonStream<SharedLookupEvent>(async (write) => {
+    if (!jevAvailable()) throw new Error('Reddit Tally is unavailable right now');
+    const threadUrl = await resolveRedditThread(url, (share, init) => fetch(share, { ...init, proxy: PROXY_URL }));
+    const thread = threadFromListing(await fetchRedditListing(threadUrl));
+    const comments = thread.comments.filter(countsInTally).length;
+    write({ type: 'thread', title: thread.title, url: threadUrl.href, comments });
+
+    if (comments) await tallyThread(thread, (event) => {
+      if (event.type === 'question') write({ type: 'tally-question', question: event.question });
+
+      if (event.type === 'option') {
+        const { key, name, count } = event.option;
+        write({ type: 'tally-option', option: { key, name, count } });
+      }
+
+      if (event.type === 'why') write({ type: 'tally-reason', key: event.key, text: event.text });
+
+      if (event.type === 'error') throw new Error(event.error);
+    });
+    write({ type: 'tally-done' });
+  });
+
+  if (url.hostname === 'dm.de' || url.hostname === 'www.dm.de') return ndjsonStream<SharedLookupEvent>(async (write) => {
+    url.protocol = 'https:';
+    url.hostname = 'www.dm.de';
+    url.search = '';
+    url.hash = '';
+    const item = await readSiteItem(url);
+    write({ type: 'item', item: { ...item, reviews: item.reviews.slice(0, 30) } });
+  });
+
+  if (!isMapsUrl(url)) throw new Error('Share a Google Maps place, a Reddit thread or a dm.de product');
+};
 
 // A summary's drafts as the model writes it, at most one per DRAFT_MS: each
 // carries the whole draft so far, so one skipped costs nothing. Stopped before
@@ -673,8 +717,13 @@ Bun.serve({
     '/api/lookup': {
       POST: async (req) => {
         try {
-          // SAFETY: lockApi admits only the web client and extension, which send a LookupRequest.
-          const { url } = await req.json() as LookupRequest;
+          const { url } = z.object({ url: z.string().trim() }).parse(await req.json());
+          const parsed = URL.parse(url);
+
+          if (!parsed) throw new Error('Share a web link from Google Maps, Reddit or dm.de');
+          const shared = sharedLookup(parsed);
+
+          if (shared) return shared;
           const { featureId, name, resolvedUrl } = await resolvePlace(url);
           const cached = cache.get(featureId);
 

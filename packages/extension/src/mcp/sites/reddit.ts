@@ -1,5 +1,6 @@
 import { countsInTally, threadFromListing, type ThreadComment } from '@truescore/gmaps-shared';
 import * as z from 'zod/mini';
+import { fetchRedditListing } from './reddit-thread';
 import { localSearch, queryTerms } from '../../shared/review-search';
 import type { McpItem, McpList, McpReview, McpSearch, McpSite } from '../types';
 
@@ -14,45 +15,6 @@ import type { McpItem, McpList, McpReview, McpSearch, McpSite } from '../types';
 // reads the same listing from Reddit's API with an app-only token.
 
 const THREAD_PATH = /^\/r\/[^/]+\/comments\/[a-z0-9]+/i;
-const AGENT = process.env.REDDIT_USER_AGENT || 'TrueScore/1.0';
-let token: { value: string; until: number } | null = null;
-
-const TOKEN = z.object({ access_token: z.string(), expires_in: z.number() });
-
-const bearer = async () => {
-  if (token && Date.now() < token.until) return token.value;
-  const { REDDIT_CLIENT_ID: id, REDDIT_CLIENT_SECRET: secret } = process.env;
-
-  if (!id || !secret) throw new Error('Reddit needs REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET on the server');
-
-  const res = await fetch('https://www.reddit.com/api/v1/access_token', {
-    method: 'POST',
-    headers: { authorization: `Basic ${btoa(`${id}:${secret}`)}`, 'user-agent': AGENT, 'content-type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=client_credentials',
-  });
-
-  if (!res.ok) throw new Error(`Reddit's token endpoint answered ${res.status}`);
-  const t = TOKEN.parse(await res.json());
-  // Renewed a minute early, so a token never lapses mid-read.
-  token = { value: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
-
-  return token.value;
-};
-
-// The page's listing from the API: its path and query, as the page's `.json` has them.
-const getJson = async (url: URL) => {
-  if (/^\/r\/[^/]+\/s\//.test(url.pathname)) throw new Error('That\'s a Reddit share link: open it and pass the thread\'s own URL (/r/…/comments/…)');
-  // Set as a path, never resolved against the host: a "//host/…" path would carry the token off Reddit.
-  const u = new URL('https://oauth.reddit.com');
-  u.pathname = url.pathname.replace(/\/(\.json)?$/, '');
-  u.search = url.search;
-  u.searchParams.set('raw_json', '1');
-  const res = await fetch(u, { headers: { authorization: `Bearer ${await bearer()}`, 'user-agent': AGENT }, redirect: 'error' });
-
-  if (!res.ok) throw new Error(`Reddit answered ${res.status}`);
-
-  return res.json();
-};
 
 // The post's fields the page shows beside the Thread: its points, % upvoted, comment count.
 const POST = z.object({
@@ -98,7 +60,7 @@ const commentsOf = (comments: ThreadComment[], op?: string): McpReview[] => {
 };
 
 const thread = async (url: URL): Promise<McpItem> => {
-  const json = await getJson(url);
+  const json = await fetchRedditListing(url);
   const t = threadFromListing(json);
   const post = LISTING(POST).parse(json[0]).data.children[0]!.data;
 
@@ -129,7 +91,7 @@ const posts = async (url: URL): Promise<McpList> => {
   const asked = new URL(url);
 
   if (!asked.searchParams.has('limit')) asked.searchParams.set('limit', '100');
-  const listing = LISTING(z.object({ title: z.string(), ...POST.shape })).parse(await getJson(asked));
+  const listing = LISTING(z.object({ title: z.string(), ...POST.shape })).parse(await fetchRedditListing(asked));
 
   return {
     site: 'Reddit',

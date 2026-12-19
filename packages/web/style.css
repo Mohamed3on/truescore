@@ -200,6 +200,28 @@ body[data-state] .hero,
 body[data-state] .hint,
 body[data-state] .explainer,
 body[data-state] .places { display: none; }
+body[data-state="shared"] .session-banner { display: none; }
+
+.shared-result {
+  overflow-wrap: anywhere;
+  padding: clamp(16px, 5vw, 24px);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+}
+.shared-result h1 { margin: 0 0 6px; font-size: clamp(22px, 5vw, 29px); line-height: 1.2; }
+.shared-result h2 { margin: 22px 0 8px; font-size: 19px; }
+.shared-result h3 { margin: 0; font-size: 15px; }
+.shared-result a { color: var(--teal); }
+.shared-result p { margin: 6px 0; }
+.shared-result p:empty { display: none; }
+.shared-result .shared-score { margin-top: 20px; font: 600 24px 'IBM Plex Mono', monospace; color: var(--gold); }
+.shared-result .shared-meta { color: var(--t2); font-size: 14px; }
+.shared-result .shared-histogram { list-style: none; padding: 0; color: var(--t2); font-variant-numeric: tabular-nums; }
+.shared-result ol { padding-inline-start: 1.5em; }
+.shared-result ol > li { padding: 10px 0; border-top: 1px solid var(--hairline); }
+.shared-result details li + li { margin-top: 10px; }
+.shared-result summary { cursor: pointer; }
 
 .places {
   margin: 0 0 28px;
