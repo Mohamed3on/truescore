@@ -105,7 +105,7 @@ form#form {
 .hint .kbd {
   font-family: 'IBM Plex Mono', monospace;
   font-weight: 500;
-  font-size: 10.5px;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   color: var(--t2);
   padding: 1px 6px;
