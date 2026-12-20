@@ -868,6 +868,8 @@ export * from './receipts';
 // A Reddit Thread as a Tally reads it.
 export * from './thread';
 
+export * from './tally-ranking';
+
 // The topic row: topic chips and standouts pooled, ranked and animated alike.
 export * from './chip-row';
 

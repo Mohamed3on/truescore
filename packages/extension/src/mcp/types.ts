@@ -19,7 +19,7 @@ export interface McpItem {
   truescore: number | null;
   positivePct: number | null;
   reviewCount: number;
-  // [1★, 2★, 3★, 4★, 5★] when the site gives exact counts.
+  // Rating counts in ascending order, on the site's scale.
   stars?: number[];
   // The reviews the extension reads, newest first unless `reviewsNote` says otherwise.
   reviews: McpReview[];

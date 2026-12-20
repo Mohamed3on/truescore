@@ -1383,7 +1383,7 @@ function flashIfChanged(el: HTMLElement, prev: string) {
 
 // `current` is false once a newer lookup (or goHome) superseded this one: its
 // remaining events are dropped, so a late `refreshed` can't paint place A over B.
-async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number, current: () => boolean): Promise<void> {
+async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number, current: () => boolean, url: string, signal: AbortSignal): Promise<void> {
   const freshnessLabel = $('freshnessLabel');
   // Accumulator for cache-miss progressive events. The server emits these in
   // arbitrary order (preview lands ~500ms-1s, score-progress every 1-2s) so
@@ -1397,7 +1397,7 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
   // page 1's 20-review guess and jitter back. Progress shows in the status
   // line instead, and the final `score` event does the repaint.
   let provisional = false;
-  const drawShared = drawSharedResult(sharedResult);
+  const drawShared = drawSharedResult(sharedResult, url, signal);
   let tallyPending = false;
 
   try {
@@ -1412,13 +1412,10 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
         sharedResult.hidden = false;
         document.body.dataset.state = 'shared';
         tallyPending = evt.type === 'thread';
-        setStatus(tallyPending ? 'Tallying Reddit comments…' : '');
-        drawShared(evt);
-      } else if (evt.type === 'tally-done') {
-        tallyPending = false;
         setStatus('');
         drawShared(evt);
-      } else if (evt.type === 'tally-question' || evt.type === 'tally-option' || evt.type === 'tally-reason') {
+      } else if (evt.type === 'tally') {
+        if (evt.event.type === 'done' || evt.event.type === 'error') tallyPending = false;
         drawShared(evt);
       } else if (evt.type === 'lookup') {
         const scoreMs = Date.now() - t0;
@@ -1557,6 +1554,11 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
     }
 
     if (tallyPending) throw new Error('The Reddit Tally was interrupted. Try again.');
+  } catch (error) {
+    if (!current()) return;
+
+    if (!tallyPending) throw error;
+    drawShared({ type: 'tally', event: { type: 'error', error: error instanceof Error ? error.message : String(error) } });
   } finally {
     if (current()) freshnessLabel.classList.remove('rechecking');
   }
@@ -1806,7 +1808,8 @@ async function fetchSummaryFor(epoch: PlaceEpoch, force = false): Promise<{ ok: 
 // home tiles call requestSubmit() past the disabled button, so an older lookup's
 // stream can still be open when a newer one starts.
 let lookupSeq = 0;
-const resetGoBtn = () => { goBtn.disabled = false; goBtn.textContent = 'SCORE'; };
+let sharedActions = new AbortController();
+const resetGoBtn = () => { goBtn.disabled = false; goBtn.textContent = 'Check link'; };
 
 // index.html starts a shared ?url= link's lookup before this bundle has loaded;
 // the first submit of that same link adopts it rather than asking again. One the
@@ -1829,6 +1832,9 @@ form.addEventListener('submit', async (e) => {
   if (!url) return;
   const seq = ++lookupSeq;
   const current = () => seq === lookupSeq;
+  sharedActions.abort();
+  sharedActions = new AbortController();
+  const signal = sharedActions.signal;
   // Push a history entry for user-initiated nav so back/forward works. Skip
   // when already at this URL (initial load with ?url=, popstate replay, or
   // a duplicate submit).
@@ -1844,7 +1850,7 @@ form.addEventListener('submit', async (e) => {
 
   document.body.dataset.state = 'loading';
   goBtn.disabled = true;
-  goBtn.textContent = 'FETCHING';
+  goBtn.textContent = 'Checking…';
   setStatus('Resolving link…');
 
   try {
@@ -1857,7 +1863,7 @@ form.addEventListener('submit', async (e) => {
 
       try {
         const resp = await lookupResponse(url);
-        await consumeLookupStream(resp.body!, t0, current);
+        await consumeLookupStream(resp.body!, t0, current, url, signal);
         break;
       } catch (e) {
         if (!(e instanceof TypeError) || drops === 2 || !current() || document.body.dataset.state === 'shared') throw e;
@@ -1946,6 +1952,7 @@ function goHome() {
   // Nothing is on screen to paint into, so any in-flight summary/search for the
   // place we just left must not land — nor any event of an in-flight lookup.
   endPlace();
+  sharedActions.abort();
   lookupSeq++;
   resetGoBtn();
   delete document.body.dataset.state;
@@ -1959,10 +1966,14 @@ function goHome() {
   loadPlaces();
 }
 
-document.getElementById('brand')?.addEventListener('click', () => {
+const openHome = () => {
   if (location.search) history.pushState(null, '', location.pathname);
   goHome();
-});
+};
+
+$('brand').addEventListener('click', openHome);
+
+$('checkAnother').addEventListener('click', openHome);
 
 // Browser back/forward — route off the URL bar. Form submit checks
 // location.search to avoid pushing a duplicate entry on replay.

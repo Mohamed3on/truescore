@@ -158,7 +158,7 @@ const keep = <R extends Reading>(key: string, read: () => Promise<R>): Promise<R
   return value;
 };
 
-const readSiteItem = async (url: URL): Promise<McpItem> => {
+export const readSiteItem = async (url: URL): Promise<McpItem> => {
   const key = `item ${url.href}`;
   const item = await keep(key, () => sitesWorker().post('item', url.href));
 
@@ -168,6 +168,9 @@ const readSiteItem = async (url: URL): Promise<McpItem> => {
 };
 
 const readSiteList = (url: URL) => keep(`list ${url.href}`, () => sitesWorker().post('list', url.href));
+
+export const readSiteSearch = (url: URL, query: string) =>
+  keep(`search ${url.href} ${query.toLowerCase()}`, () => sitesWorker().post('search', url.href, query));
 
 export const readSiteLink = async (url: URL): Promise<McpLookup> => {
   const type = await sitesWorker().post('kind', url.href);
@@ -254,7 +257,7 @@ const build = (sites: string) => {
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, tool(async ({ url, query, reviews_offset, reviews_limit }) => {
     const u = parseUrl(url);
-    const reading = await keep<McpSearch | MapsSearch>(`search ${u.href} ${query.toLowerCase()}`, () => isMapsUrl(u) ? mapsSearch(u.href, query) : sitesWorker().post('search', u.href, query));
+    const reading = isMapsUrl(u) ? await keep<MapsSearch>(`search ${u.href} ${query.toLowerCase()}`, () => mapsSearch(u.href, query)) : await readSiteSearch(u, query);
 
     return JSON.stringify(page(reading, reviews_offset, reviews_limit));
   }));

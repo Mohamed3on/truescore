@@ -1,12 +1,14 @@
-import type { TitleTally } from '@truescore/gmaps-shared';
-import type { McpLookup } from '../extension/src/mcp/types';
+import type { TallyEvent, Thread } from '@truescore/gmaps-shared';
+import type { McpList, McpItem, McpSearch } from '../extension/src/mcp/types';
+
+export type SiteReviewsRequest = { url: string; query?: string; offset?: number; rating?: number };
+
+export type SiteReviews = { reviews: McpItem['reviews']; nextOffset: number | null; total: number; score?: Pick<McpSearch, 'truescore' | 'positivePct' | 'matches'> };
 
 // Non-Maps results on the web client's /api/lookup stream.
 export type SharedLookupEvent =
-  | McpLookup
+  | { type: 'item'; item: McpItem; nextOffset: number | null; reviewsTotal: number }
+  | { type: 'list'; list: McpList }
   | { type: 'shared-pending' }
-  | { type: 'thread'; title: string; url: string; comments: number }
-  | { type: 'tally-question'; question: string }
-  | { type: 'tally-option'; option: Omit<TitleTally, 'reads'> }
-  | { type: 'tally-reason'; key: string; text: string }
-  | { type: 'tally-done' };
+  | { type: 'thread'; thread: Thread; url: string }
+  | { type: 'tally'; event: TallyEvent };

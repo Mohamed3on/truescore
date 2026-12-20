@@ -7,7 +7,7 @@
 // the thread anything: answered from the same comments, citing the ones each
 // answer rests on, and kept for the thread's next visit. Under the drawer's head,
 // the question it tallies: the post's, or one of the user's own.
-import { countsInTally, mdToHtml, MIN_TALLY_PEOPLE, replaceChips, signedNet, speakersOf, STANCE_MARKS, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
+import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, replaceChips, signedNet, speakersOf, STANCE_MARKS, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
 import { loadQAs, saveQA } from '../shared/qa-history';
 import { askThread, requestTally, suggestQuestions, tallyReady } from '../shared/tally';
 import { expectMount } from '../shared/breakage';
@@ -85,20 +85,10 @@ let stopAsk: (() => void) | null = null;
 
 // ---- figures ----
 
-const sides = (c: TallyCount, v = view): [number, number] => (v === 'people' ? [c.for, c.against] : [c.upFor, c.upAgainst]);
-
-const net = (c: TallyCount, v = view) => {
-  const [a, b] = sides(c, v);
-
-  return a - b;
-};
-
-// Equal nets rank the less contested first (6–0 above 10–4): the one with fewer
-// against, which is the one with the higher share for.
-const byStanding = (a: TallyCount, b: TallyCount, v = view) => net(b, v) - net(a, v) || sides(a, v)[1] - sides(b, v)[1] || b.upFor - a.upFor;
+const byStanding = (a: TallyCount, b: TallyCount, sortBy = view) => compareTally(a, b, sortBy);
 
 const figures = (c: TallyCount) => {
-  const [a, b] = sides(c);
+  const [a, b] = tallySides(c, view);
   const box = el('span', 'ts-tally-fig');
   box.append(el('span', 'ts-up', `▲${a}`), el('span', 'ts-down', `▼${b}`), el('span', 'ts-net', signedNet(a - b)));
   box.title = `${c.for} for · ${c.against} against${c.mixed ? ` · ${c.mixed} mixed` : ''} (people) · ${c.upFor} upvotes for · ${c.upAgainst} against`;

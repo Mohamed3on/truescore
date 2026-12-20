@@ -61,10 +61,11 @@ import { z } from 'zod';
 import index from './index.html';
 import login from './login.html';
 import authorizePage from './authorize.html';
-import { GOODREADS_LIBRARY, handleMcp, readSiteLink } from './mcp/server';
+import { GOODREADS_LIBRARY, handleMcp, readSiteItem, readSiteLink, readSiteSearch } from './mcp/server';
 import { isMapsUrl } from './mcp/maps';
 import { fetchRedditListing, isRedditThreadLink, resolveRedditThread } from '../extension/src/mcp/sites/reddit-thread';
-import type { SharedLookupEvent } from './shared-lookup';
+import type { SharedLookupEvent, SiteReviews } from './shared-lookup';
+import type { McpReview } from '../extension/src/mcp/types';
 import { GR_LIBRARY } from '../extension/src/shared/goodreads-library';
 import { rename } from 'node:fs/promises';
 import { authorize, preflight, register, resourceMetadata, serverMetadata, token } from './mcp/oauth';
@@ -238,33 +239,37 @@ function ndjsonStream<E extends { type: string }>(producer: (write: (event: E) =
   return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson', ...headers } });
 }
 
-const sharedLookup = (url: URL): Response | undefined => {
-  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) {
+const webLink = (input: string) => {
+  const url = URL.parse(input);
+
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) {
     throw new Error('Share a link from a site TrueScore supports');
   }
 
+  return url;
+};
+
+const SITE_REVIEW_PAGE = 30;
+
+const reviewPage = (reviews: McpReview[], offset: number): SiteReviews => ({
+  reviews: reviews.slice(offset, offset + SITE_REVIEW_PAGE),
+  nextOffset: offset + SITE_REVIEW_PAGE < reviews.length ? offset + SITE_REVIEW_PAGE : null,
+  total: reviews.length,
+});
+
+const sharedLookup = (url: URL): Response | undefined => {
   if (isMapsUrl(url)) return;
 
   if (isRedditThreadLink(url)) return ndjsonStream<SharedLookupEvent>(async (write) => {
     if (!jevAvailable()) throw new Error('Reddit Tally is unavailable right now');
     const threadUrl = await resolveRedditThread(url, (share, init) => fetch(share, { ...init, proxy: PROXY_URL }));
-    const thread = threadFromListing(await fetchRedditListing(threadUrl));
-    const comments = thread.comments.filter(countsInTally).length;
-    write({ type: 'thread', title: thread.title, url: threadUrl.href, comments });
+    const thread = SENT_THREAD.parse(threadFromListing(await fetchRedditListing(threadUrl)));
 
-    if (comments) await tallyThread(thread, (event) => {
-      if (event.type === 'question') write({ type: 'tally-question', question: event.question });
+    if (!thread) throw new Error('Reddit returned no thread');
+    write({ type: 'thread', thread, url: threadUrl.href });
 
-      if (event.type === 'option') {
-        const { key, name, count } = event.option;
-        write({ type: 'tally-option', option: { key, name, count } });
-      }
-
-      if (event.type === 'why') write({ type: 'tally-reason', key: event.key, text: event.text });
-
-      if (event.type === 'error') throw new Error(event.error);
-    });
-    write({ type: 'tally-done' });
+    if (!thread.comments.some(countsInTally)) write({ type: 'tally', event: { type: 'done' } });
+    else await tallyThread(thread, (event) => write({ type: 'tally', event }));
   });
 
   return ndjsonStream<SharedLookupEvent>(async (write) => {
@@ -272,7 +277,9 @@ const sharedLookup = (url: URL): Response | undefined => {
     const heartbeat = setInterval(() => write({ type: 'shared-pending' }), 20_000);
     const reading = await readSiteLink(url).finally(() => clearInterval(heartbeat));
 
-    write(reading.type === 'item' ? { ...reading, item: { ...reading.item, reviews: reading.item.reviews.slice(0, 30) } } : reading);
+    if (reading.type === 'list') return write(reading);
+    const page = reviewPage(reading.item.reviews, 0);
+    write({ type: 'item', item: { ...reading.item, reviews: page.reviews }, nextOffset: page.nextOffset, reviewsTotal: page.total });
   });
 };
 
@@ -717,10 +724,7 @@ Bun.serve({
       POST: async (req) => {
         try {
           const { url } = z.object({ url: z.string().trim() }).parse(await req.json());
-          const parsed = URL.parse(url);
-
-          if (!parsed) throw new Error('Share a link from a site TrueScore supports');
-          const shared = sharedLookup(parsed);
+          const shared = sharedLookup(webLink(url));
 
           if (shared) return shared;
           const { featureId, name, resolvedUrl } = await resolvePlace(url);
@@ -738,6 +742,30 @@ Bun.serve({
         } catch (e) {
           console.error(`[lookup] ${e instanceof Error ? e.message : e}`);
 
+          return json(errBody(e), 400);
+        }
+      },
+    },
+    '/api/site-reviews': {
+      POST: async (req) => {
+        try {
+          const { url, query, offset, rating } = z.object({
+            url: z.string().trim(), query: z.string().trim().max(500).optional(),
+            offset: z.number().int().min(0).default(0), rating: z.number().min(0).max(10).optional(),
+          }).parse(await req.json());
+
+          const link = webLink(url);
+
+          if (query) {
+            const { reviews, truescore, positivePct, matches } = await readSiteSearch(link, query);
+
+            return json({ ...reviewPage(reviews, offset), score: { truescore, positivePct, matches } } satisfies SiteReviews);
+          }
+
+          const { reviews } = await readSiteItem(link);
+
+          return json(reviewPage(rating == null ? reviews : reviews.filter((review) => review.rating === rating), offset));
+        } catch (e) {
           return json(errBody(e), 400);
         }
       },

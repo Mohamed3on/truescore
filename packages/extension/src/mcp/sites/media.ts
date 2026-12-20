@@ -235,8 +235,9 @@ const imdb: McpSite = {
       truescore: score.score,
       positivePct: Math.round(score.nps),
       reviewCount: score.total,
+      stars: histogram,
       reviews: [],
-      reviewsNote: 'The extension reads IMDb\'s rating histogram only, no review text. Net loved: 9–10★ minus 1–2★, over every rating.',
+      reviewsNote: 'Based on every IMDb rating. Net positive is the share of 9–10 ratings minus the share of 1–2 ratings.',
       facts: {
         'IMDb rating': title.ratingsSummary?.aggregateRating ?? null,
         'Ratings 1★–10★': histogram.join(', '),

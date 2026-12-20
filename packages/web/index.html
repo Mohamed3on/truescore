@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e1018">
-<title>TrueScore — honest scores for Google Maps</title>
-<meta name="description" content="TrueScore reads every Google review, drops the one-time tourists and lukewarm 3-stars, and gives you the only number that matters.">
+<title>TrueScore — Check a link</title>
+<meta name="description" content="Check scores and reviews for places, products, books and films, or see what Reddit commenters recommend.">
 <link rel="icon" href="../extension/src/icons/icon-32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="../extension/src/icons/icon.svg" type="image/svg+xml">
 <!-- A shared ?url= link: start its lookup now rather than once client.ts has
@@ -26,22 +26,19 @@
   </div>
   <header>
     <button class="brand" id="brand" type="button" title="Reset">TRUESCORE</button>
+    <button class="shared-button check-another" id="checkAnother" type="button">Check another link</button>
   </header>
 
   <section class="hero" id="hero">
-    <h1 class="hero-title">
-      Stop trusting <span class="hero-num">4.7<span class="hero-star">★</span></span>.
-    </h1>
+    <h1 class="hero-title">Check a link</h1>
     <p class="lede">
-      TrueScore reads every Google review on a place, drops the one-time tourists
-      and lukewarm 3-stars, and gives you the only number that matters: do
-      regulars actually love it.
+      Check review scores, compare listings, or see what commenters recommend in a Reddit thread.
     </p>
   </section>
 
   <form id="form">
     <input id="url" type="url" inputmode="url" autocomplete="off" aria-label="Link to check" placeholder="Paste a link to check" required>
-    <button id="go" type="submit">SCORE</button>
+    <button id="go" type="submit">Check link</button>
   </form>
   <p class="hint" id="hint">
     Use <span class="kbd">Check on TrueScore</span> from your share sheet, or paste a link here.
