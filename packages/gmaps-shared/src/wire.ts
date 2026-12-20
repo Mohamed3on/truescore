@@ -315,7 +315,7 @@ export type SearchRequest = { featureId: string; query: string; force?: boolean;
 export type SearchMatches = { texts: string[]; scorePct: number; trustedReviews: number };
 
 // `messages`: the Ask so far (see AskMessage). `force`: skip a replayed Answer.
-export type AskRequest = { messages: AskMessage[]; featureId?: string; name?: string; reviewTexts?: string[]; filter?: string; removedReviews?: RemovedReviews | null; force?: boolean } & LlmOverrides;
+export type AskRequest = { messages: AskMessage[]; featureId?: string; name?: string; reviewTexts?: string[]; filter?: string; removedReviews?: RemovedReviews | null; force?: boolean; scope?: 'site' } & LlmOverrides;
 
 // The Thread as the page loaded it (threadFromListing).
 // `question`: one the user asks of the Thread, tallied in place of the post's.

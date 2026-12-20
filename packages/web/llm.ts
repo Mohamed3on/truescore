@@ -240,20 +240,24 @@ const CACHE_BREAKPOINT = {
 
 const SEARCH_DESCRIPTION = 'Search every review of this place, not just the sample, for any of the terms. Returns how many reviews match (found); their TrueScore (scorePct: the net share of trusted reviewers rating 5★ over 1★, from -100 to 100, resting on trustedReviews of them — cite it when it helps); and the matches not already in the sample (reviews).';
 
-export type AskOptions = { filterQuery?: string; provider?: Provider; reasoningEffort?: ReasoningEffort; abortSignal?: AbortSignal };
+const SITE_ASK_INSTRUCTIONS = 'Answer the question about the item using its reviews. Be concise, quote specific evidence when helpful, and say when reviewers disagree or the available reviews do not answer. The reviews given are a sample. If it does not settle the question, search for short terms reviewers would use, including synonyms and terms in their language. Join alternate terms with " OR ". Some sites only make a sample of reviews searchable, so treat an empty search as no match in the available reviews.';
+
+const SITE_SEARCH_DESCRIPTION = 'Search the reviews available from this site. Returns the match count (found), the net-positive percentage on the site’s rating scale when available (scorePct), and matching review text outside the sample (reviews).';
+
+export type AskOptions = { filterQuery?: string; provider?: Provider; reasoningEffort?: ReasoningEffort; abortSignal?: AbortSignal; scope?: 'site' };
 
 // One round of an Ask (see AskMessage): the model streams the Answer, or calls
 // for Searches, which end the round.
-export async function ask({ placeName, reviewTexts, removedReviews }: Subject, messages: AskMessage[], { filterQuery, provider = DEFAULT_PROVIDER, reasoningEffort, abortSignal }: AskOptions = {}) {
+export async function ask({ placeName, reviewTexts, removedReviews }: Subject, messages: AskMessage[], { filterQuery, provider = DEFAULT_PROVIDER, reasoningEffort, abortSignal, scope }: AskOptions = {}) {
   const { model, providerOptions } = providerFor(provider, reasoningEffort);
   const removal = removalNote(removedReviews);
-  const tools = { searchReviews: searchReviewsTool(reviewTexts, SEARCH_DESCRIPTION) };
+  const tools = { searchReviews: searchReviewsTool(reviewTexts, scope === 'site' ? SITE_SEARCH_DESCRIPTION : SEARCH_DESCRIPTION) };
   const history = await convertToModelMessages(messages.slice(1), { tools });
 
   return streamText({
     model, providerOptions, maxOutputTokens: 32768, abortSignal,
     instructions: [
-      { role: 'system', content: ASK_INSTRUCTIONS },
+      { role: 'system', content: scope === 'site' ? SITE_ASK_INSTRUCTIONS : ASK_INSTRUCTIONS },
       { role: 'system', content: reviewBlock(reviewTexts), providerOptions: CACHE_BREAKPOINT },
     ],
     messages: [{

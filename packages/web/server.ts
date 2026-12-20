@@ -1326,6 +1326,7 @@ Bun.serve({
           if (cache.answerServable(replay)) return createUIMessageStreamResponse({ headers, stream: replayAnswer(replay) });
 
           const result = await ask(subject, messages, {
+            scope: body.scope === 'site' && !featureId ? 'site' : undefined,
             filterQuery: body.filter?.trim() || undefined,
             provider: parseProvider(body.provider),
             reasoningEffort: parseReasoningEffort(body.reasoningEffort),

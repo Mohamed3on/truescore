@@ -59,7 +59,7 @@ function mountItemAsk(root: HTMLElement, item: McpItem, url: string, signal: Abo
     status.textContent = 'Reading the reviews…';
 
     try {
-      const transport = new DefaultChatTransport<AskMessage>({ api: '/api/ask', body: { name: item.name ?? item.site, reviewTexts } });
+      const transport = new DefaultChatTransport<AskMessage>({ api: '/api/ask', body: { name: item.name ?? item.site, reviewTexts, scope: 'site' } });
 
       const result = await runAsk(transport, question, search, (view) => {
         if (view.text) renderMarkdown(answer, view.text);
