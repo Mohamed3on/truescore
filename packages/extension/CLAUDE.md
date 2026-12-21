@@ -10,7 +10,8 @@ Browser extension that replaces inflated star ratings with scores that actually 
 
 - `src/sites/` — one `.ts` per site (or page type); self-contained content scripts.
 - `src/shared/` — cache, utils, config, review-summary helpers.
-- `src/styles/` — CSS for Amazon product + Google Maps panels.
+- `src/styles/` — one CSS file per site panel, plus `select.css`.
+- `src/background.ts`, `src/popup/` — the background worker and the toolbar popup.
 - `src/manifest.json` — content-script registration and host permissions.
 
 ## Design
