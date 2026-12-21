@@ -6,13 +6,13 @@
     "watch": "bun build.ts --watch"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.84",
-    "@ai-sdk/deepseek": "^3.0.69",
-    "@ai-sdk/google": "^4.0.101",
-    "@ai-sdk/openai": "^4.0.98",
+    "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/deepseek": "^3.0.104",
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/openai": "^4.0.143",
     "@base-ui/react": "^1.9.0",
     "@truescore/gmaps-shared": "workspace:*",
-    "ai": "^7.0.146",
+    "ai": "^7.1.17",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zod": "^4.4.3"

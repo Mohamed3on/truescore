@@ -271,7 +271,7 @@ export const DEFAULT_PROVIDER: Provider = 'anthropic';
 
 // The model each provider runs, on the server and in the extension.
 export const MODELS: Record<Provider, string> = {
-  anthropic: 'claude-sonnet-5-5',
+  anthropic: 'claude-sonnet-5-6',
   openai: 'gpt-6-luna',
   gemini: 'gemini-3-flash-preview',
   deepseek: 'deepseek-flash',

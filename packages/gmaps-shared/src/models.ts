@@ -1,7 +1,7 @@
 import { createAnthropic, type AnthropicProviderSettings } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
-import type { LanguageModel } from 'ai';
+import { wrapLanguageModel, type LanguageModel } from 'ai';
 import { deepseekModel } from './deepseek';
 import { MODELS, type Provider, type ReasoningEffort } from './wire';
 import type { ProviderOptions } from './write';
@@ -16,7 +16,7 @@ export type ModelSetup = {
   // gpt-6-luna's only; the other providers' thinking is fixed below.
   reasoningEffort?: ReasoningEffort;
   // For a call that needs no reasoning (web/llm.ts aliasesFor): each provider's
-  // lowest setting. Gemini and DeepSeek already run at theirs.
+  // lowest setting. Claude, Gemini and DeepSeek already run at theirs.
   noReasoning?: boolean;
   // The server's: OpenAI then writes a prompt cache only at a breakpoint a call
   // places. Its default (implicit) mode bills a cache write at 1.25x input on
@@ -29,6 +29,13 @@ export type ModelSetup = {
   browser?: boolean;
 };
 
+// Sonnet 5.6 can't turn thinking off, and at low effort it still thought ~1,300
+// tokens before a summary where 5.5 thought none, doubling the wait (17s vs 7.5s,
+// 2026-12-21). Anthropic's own line for such a route brings it back to ~8s, with
+// summaries on a par with 5.5's. Only for a call without instructions: an Ask,
+// which has its own, may think.
+const ZERO_THINKING = "Use zero thinking. Go on instinct and reply immediately. Even one line of thinking is too slow. The one exception is arithmetic that takes several steps: always work that out in your thinking, using only numbers. Your reply should still be complete. If you're missing information, look it up before you reply.";
+
 export const modelCall = (provider: Provider, { apiKey, reasoningEffort = 'low', noReasoning, explicitCaching, browser }: ModelSetup): ModelCall => {
   switch (provider) {
     case 'gemini':
@@ -39,20 +46,23 @@ export const modelCall = (provider: Provider, { apiKey, reasoningEffort = 'low',
     // goes through a strict tool call (deepseek.ts).
     case 'deepseek':
       return { model: deepseekModel(apiKey, MODELS.deepseek), providerOptions: { deepseek: { thinking: { type: 'disabled' } } }, maxOutputTokens: 8192 };
-    // Claude Sonnet 5.5 at low effort, the default since 2026-10-20 (Ask,
-    // summaries and the Tally; web evals/candidates.ts has the results). Medium
-    // scored no better.
+    // Claude Sonnet 5.6 at low effort (5.5 until 2026-12-21), the default since
+    // 2026-10-20 (Ask, summaries and the Tally; web evals/candidates.ts has
+    // 5.5's results, where medium scored no better). It always thinks, so low
+    // is its lowest setting, noReasoning or not.
     case 'anthropic': {
       const settings: AnthropicProviderSettings = { apiKey };
 
       if (browser) settings.headers = { 'anthropic-dangerous-direct-browser-access': 'true' };
-      const model = createAnthropic(settings)(MODELS.anthropic);
-      const anthropic: ProviderOptions[string] = { effort: 'low' };
 
-      // Sonnet 5.5 refuses thinking disabled; between_tools is its lowest setting.
-      if (noReasoning) anthropic.thinking = { type: 'between_tools' };
+      const model = wrapLanguageModel({
+        model: createAnthropic(settings)(MODELS.anthropic),
+        middleware: {
+          transformParams: async ({ params }) => (params.prompt.some((m) => m.role === 'system') ? params : { ...params, prompt: [{ role: 'system', content: ZERO_THINKING }, ...params.prompt] }),
+        },
+      });
 
-      return { model, providerOptions: { anthropic }, maxOutputTokens: 32768 };
+      return { model, providerOptions: { anthropic: { effort: 'low' } }, maxOutputTokens: 32768 };
     }
 
     // GPT-6 Luna (the fast/cheap GPT-6 tier), low reasoning effort unless the

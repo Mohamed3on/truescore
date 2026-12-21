@@ -32,7 +32,7 @@ const judgeSchema = z.object({
   reason: z.string(),
 });
 
-// Claude Opus 5.5 at medium effort as the blind judge (GPT-6 Sol until
+// Claude Opus 5.6 at medium effort as the blind judge (GPT-6 Sol until
 // 2026-11-01). Effort is set on the writeObject call below.
 //
 // Accuracy-first rubric: grounding counts the weight of evidence and length
@@ -40,7 +40,7 @@ const judgeSchema = z.object({
 // rewarded detail: it picked GPT-5.6 Luna's fuller summaries over GPT-6
 // Luna's 22-2, yet under this one GPT-6 won 18-6 on the same outputs, since
 // 5.6's extra detail was where it overstated consensus.
-const judgeModel = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })('claude-opus-5-5');
+const judgeModel = createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })('claude-opus-5-6');
 
 // Scores two summaries of one fixture's reviews, shown as anonymous outputs A and B.
 export const judge = async (f: Fixture, a: Summary, b: Summary) => {

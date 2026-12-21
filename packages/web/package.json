@@ -7,15 +7,15 @@
     "dev": "bun server.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.84",
-    "@ai-sdk/deepseek": "^3.0.69",
-    "@ai-sdk/google": "^4.0.101",
-    "@ai-sdk/openai": "^4.0.98",
+    "@ai-sdk/anthropic": "^4.0.127",
+    "@ai-sdk/deepseek": "^3.0.104",
+    "@ai-sdk/google": "^4.0.148",
+    "@ai-sdk/openai": "^4.0.143",
     "@happy-dom/global-registrator": "^20.10.6",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@truescore/gmaps-shared": "workspace:*",
     "@typesafe-ai/sdk": "^0.6.0",
-    "ai": "^7.0.146",
+    "ai": "^7.1.17",
     "happy-dom": "^20.10.6",
     "linkedom": "^0.18.15",
     "zod": "^4.4.3"

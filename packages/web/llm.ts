@@ -158,7 +158,7 @@ ${NOTES}${removal ? `\n\n${removal}` : ''}`;
   const drafting = onDraft && ((part: Partial<SummaryDraft>) => onDraft(Object.assign(draft, part)));
 
   const [verdict, structured] = await Promise.all([
-    writeText({ model, providerOptions, maxOutputTokens: 1024, prompt: verdictPrompt }, drafting && ((verdict) => drafting({ verdict }))).then((r) => {
+    writeText({ model, providerOptions, maxOutputTokens: 4096, prompt: verdictPrompt }, drafting && ((verdict) => drafting({ verdict }))).then((r) => {
       report(provider, 'verdict', r.usage);
 
       return r.text;
@@ -191,12 +191,12 @@ const NO_REASONING: Partial<typeof PROVIDERS> = Object.fromEntries(LLM_PROVIDERS
 // Its own call, so the summary's prompt stays as it was: asked for there, the
 // bullets dropped dishes (2026-10-17: Bar La Pilareta's vermouth went from 8 of
 // 12 runs to 0 of 9). Without reasoning it takes ~2-3s on Luna, ~4s on Sonnet,
-// run beside the receipts. Sonnet at low effort skips thinking here anyway: 0
-// thinking tokens over 20 places (2026-10-20), aliases the same within noise.
+// run beside the receipts. Sonnet 5.6 can still think a little here, and that
+// counts toward the cap, so it's well above what the aliases need.
 const ALIASES_SCHEMA = z.object({ items: z.array(z.object({ name: z.string(), aliases: z.array(z.string()) })) });
 
 export const aliasesRequest = ({ placeName, reviewTexts }: Subject, items: string[]) => ({
-  maxOutputTokens: 1024,
+  maxOutputTokens: 4096,
   schema: ALIASES_SCHEMA,
   prompt: `${reviewBlock(reviewTexts)}\n\n---\n\nReviewers of ${placeName || 'this place'} single out these things: ${items.map((i) => `"${i}"`).join(', ')}. For each, by its name exactly as given, list up to ${MAX_ALIASES} aliases, the ones the reviews write most often first: other names the reviews write for exactly the same thing — another spelling or transliteration ("kofta": "kufta", "köfte") or another name for it, in any language ("eggplant": "aubergine"). Each alias is searched as that thing, so never a broader thing ("noodles" for "ramen"), an ingredient ("beans" for "chili"), a similar thing ("cappuccino" for "latte"), or another of these things. Skip variants that differ only in capital letters, accents or hyphens: the search already matches those.`,
 });
@@ -354,7 +354,7 @@ export async function suggestQuestions(question: string, comments: string[], pro
 // the answers answer, in a line, rather than the whole post. Without reasoning,
 // since every Tally waits for it.
 export const questionRequest = (question: string, comments: string[]) => ({
-  maxOutputTokens: 512,
+  maxOutputTokens: 4096,
   schema: z.object({ question: z.string() }),
   prompt: `${answersOf(question, comments)}Write the one short question these answers (the most upvoted) most directly answer, as the asker could have put it, in the question's language. Keep what the question asks for (the best, the worst, the most dangerous) and the limits it sets.`,
 });
