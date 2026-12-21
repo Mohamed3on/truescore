@@ -239,7 +239,7 @@ const build = (sites: string) => {
 
   server.registerTool('truescore_list', {
     title: 'Rank a listing by TrueScore',
-    description: `Every item on a listing, search-results or category page (all its pages), each with its TrueScore, net-positive share and review count, best first. ${sites}`,
+    description: `Every item on a listing, search-results or category page (all its pages), each with its TrueScore, net-positive share and review count, best first. Google Maps has no listings here: read its places one at a time with truescore_item. ${sites}`,
     inputSchema: { url: URL_ARG },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, tool(async ({ url }) => {

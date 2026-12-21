@@ -1039,7 +1039,7 @@ Give a one-sentence verdict, then the most common points, merging points that ov
 
 Keep each point specific and short: the thing readers single out (a character, an idea, a scene, the structure, the prose) in **bold**, then its effect in a short sentence — "**The narrator's deadpan asides** keep the grim material bearable", not "moving", "humane" or "illuminating". State points outright, not as "readers praise…", and say each only once.
 
-A plot spoiler many readers discuss (who dies, a twist, how it ends) is fine: put **SPOILER:** right before it. No preamble.`;
+A plot spoiler many readers discuss (who dies, a twist, how it ends) is fine: put **SPOILER:** right before it.`;
 
 // Whether opinion has shifted is only asked of reviews reaching back a year or more. A
 // popular book's newest reviews span days, and asked anyway the model reports the shift

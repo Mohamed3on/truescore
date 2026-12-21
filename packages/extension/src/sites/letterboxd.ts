@@ -255,7 +255,7 @@ Give a one-sentence verdict, then the most common points, merging points that ov
 
 Keep each point specific and short: the thing reviewers single out (a scene, a performance, a line, a craft choice) in **bold**, then its effect in a short sentence — "**The single-take dinner scene** ratchets up the dread", not "tense", "stunning" or "masterful". State points outright, not as "reviewers praise…", and say each only once.
 
-A plot spoiler many reviewers discuss (who dies, a twist, how it ends) is fine: put **SPOILER:** right before it. No preamble.`;
+A plot spoiler many reviewers discuss (who dies, a twist, how it ends) is fine: put **SPOILER:** right before it.`;
 
 const QUESTION_PROMPT = `Answer this question using ONLY evidence from the film reviews below, newest first. Quote or paraphrase the concrete details reviewers give. If reviewers disagree, surface the tension. Plot spoilers are fine: put **SPOILER:** right before each one (who dies, a twist, how it ends). Be direct and practical.`;
 
