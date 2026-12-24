@@ -138,7 +138,7 @@ export const LBX_CONFIG = {
   CACHE_EXPIRY_MS: 7 * 24 * 60 * 60 * 1000, // 1 week
   RECENT_RATINGS_CACHE_MS: 12 * 60 * 60 * 1000, // 12 hours
   SIMILAR_PICKS_CACHE_MS: 7 * 24 * 60 * 60 * 1000, // 1 week
-  RUNTIME_TOLERANCE: 10, // ±10 minutes
+  RUNTIME_TOLERANCE: 30, // minutes a pick may run longer than this film; flat, since what it costs is the viewer's evening
   MAX_SIMILAR_PAGES: 3,
   RECENT_RATING_PAGES: 15, // reviews/by/added pages tallied for the recent %
   RECENT_REVIEW_PAGES: 8, // reviews/by/added pages scanned for AI summary text
@@ -213,8 +213,9 @@ export const setCachedRecentPartial = (slug: string, data: RecentTally & { room:
 // v7: recomputed once so its films' histograms reach the IPTV app (v6 picks were cached before sharing existed).
 // v8: keeps the list's films and likes, so a cached film shares its list with the IPTV app too.
 // v9: keeps the list's uids, so a cached film's list still shows the user's average rating of it.
-export const getCachedSimilarPicks = (slug: string) => cacheGet(`lbx_similar_v9_${slug}`, CONFIG.SIMILAR_PICKS_CACHE_MS);
-export const setCachedSimilarPicks = (slug: string, data: any) => cacheSet(`lbx_similar_v9_${slug}`, data);
+// v10: recomputed for the longer runtime tolerance.
+export const getCachedSimilarPicks = (slug: string) => cacheGet(`lbx_similar_v10_${slug}`, CONFIG.SIMILAR_PICKS_CACHE_MS);
+export const setCachedSimilarPicks = (slug: string, data: any) => cacheSet(`lbx_similar_v10_${slug}`, data);
 
 /**
  * Fetch with exponential backoff retry
@@ -477,8 +478,8 @@ export async function fetchWatched(uids: (string | null | undefined)[]) {
 }
 
 /**
- * Finds candidate films from the most popular list containing this film: same or
- * shorter runtime, each with its combined score. Comparing them against the
+ * Finds candidate films from the most popular list containing this film: shorter, or
+ * up to RUNTIME_TOLERANCE longer, each with its combined score. Comparing them against the
  * current film is the display layer's job.
  */
 export async function findSimilarPicks(currentSlug: string, currentRuntime: number, progress: (step: number, detail?: string) => void, seen: Set<string>) {
