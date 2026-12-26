@@ -42,18 +42,20 @@ export const getRatingPercentages = (root: Document | HTMLElement = document) =>
 // private delimiter between attributes so each "Dimension: value" pair stays whole.
 export const VAR_SEP = '•';
 
-export const cleanFormatStrip = (el: Element) => {
+export const cleanFormat = (text: string) => text
+  .replaceAll(' Name:', ':')          // some locales label dimensions "Size Name:" etc.
+  .replace(/\s*[•│]\s*/g, VAR_SEP)  // one delimiter (the review pages' JSON has │), no whitespace hugging it
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const cleanFormatStrip = (el: Element) => {
   let out = '';
 
   for (const node of el.childNodes) {
     out += node.nodeType === Node.TEXT_NODE ? node.textContent ?? '' : VAR_SEP;
   }
 
-  return out
-    .replaceAll(' Name:', ':')          // some locales label dimensions "Size Name:" etc.
-    .replace(/\s*•\s*/g, VAR_SEP)  // drop whitespace hugging the delimiter
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanFormat(out);
 };
 
 // A review's text in the shopper's language, when Amazon translated it.

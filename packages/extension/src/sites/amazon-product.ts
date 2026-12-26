@@ -6,7 +6,7 @@ import { buildReviewPanel } from '../shared/review-panel';
 import { renderVariationCard, type VarDim } from '../shared/variation-table';
 import { createIslandShell } from '../shared/score-island';
 import { expectMount } from '../shared/breakage';
-import { cardFields, cleanFormatStrip, getRatingPercentages, parseFilteredReview, ratingCount, shareScore, VAR_SEP, type FilteredReview, type Shown } from '../shared/amazon';
+import { cardFields, cleanFormat, getRatingPercentages, parseFilteredReview, ratingCount, shareScore, VAR_SEP, type FilteredReview, type Shown } from '../shared/amazon';
 
 const NUMBER_OF_PAGES_TO_PARSE = 10;
 
@@ -191,6 +191,168 @@ type PortalHeaders = { 'x-requested-with': string; 'content-type': string; 'anti
 // One chunk of Amazon's review AJAX: [action, selector, html, …].
 const AjaxChunk = z.tuple([z.unknown(), z.unknown(), z.string()], z.unknown());
 
+// One page of reviews, from either of Amazon's review-page layouts.
+type ReviewPage = {
+  reviews: FilteredReview[];
+  shares: () => { fiveStars: number; oneStars: number };
+  translate: () => Promise<[string, Shown][]>;
+};
+
+// The redesigned review page (Dec 2026) embeds its reviews as JSON, and its
+// "Show more" endpoint answers in the same shape: the reviews in `payload`, the
+// signed requests they allow in `host`.
+const JsonPage = z.object({
+  payload: z.object({
+    contractVersion: z.number(),
+    // Shares in %, 1★ to 5★.
+    ratings: z.object({ histogram: z.array(z.number()).nullish() }).nullish(),
+    reviewList: z.object({
+      reviewCountText: z.string().nullish(),
+      reviews: z.array(z.object({
+        id: z.string(),
+        rating: z.number(),
+        title: z.string().nullish(),
+        body: z.string().nullish(),
+        dateText: z.string().nullish(),
+        verifiedPurchase: z.boolean().nullish(),
+        variationText: z.string().nullish(),
+      })),
+    }),
+    pagination: z.object({ nextAjaxUrl: z.string().nullish() }),
+  }),
+  host: z.object({
+    csrfToken: z.string(),
+    translation: z.object({ batches: z.array(z.object({ url: z.string(), reviews: z.string(), csrf: z.string() })) }).nullish(),
+  }),
+});
+
+type JsonPage = z.infer<typeof JsonPage>;
+
+const Translations = z.object({
+  results: z.array(z.object({ id: z.string(), status: z.string(), retryAfterMs: z.number().nullish(), title: z.string().nullish(), body: z.string().nullish() })),
+});
+
+// The redesigned page's own JSON; null on the old layout.
+const embeddedPage = (doc: Document): JsonPage | null => {
+  const read = (id: string) => JSON.parse(doc.getElementById(id)?.textContent || 'null');
+
+  try {
+    return JsonPage.safeParse({ payload: read('arp-bootstrap'), host: read('arp-host-bootstrap') }).data ?? null;
+  } catch {
+    return null;
+  }
+};
+
+// Amazon translates a page's reviews in one signed POST. One it hasn't
+// translated yet comes back pending, and is asked for once more.
+const translateJson = async ({ host }: JsonPage): Promise<[string, Shown][]> => {
+  const byId = new Map<string, Shown>();
+
+  const ask = async ({ url, reviews, csrf }: { url: string; reviews: string; csrf: string }) => {
+    const res = await fetch(url, {
+      method: 'POST', credentials: 'include',
+      headers: { accept: 'application/vnd.customer-reviews.react-translations+json' },
+      body: new URLSearchParams({ reviews, csrf }),
+    });
+
+    const results = Translations.safeParse(await res.json()).data?.results ?? [];
+
+    for (const r of results) if (r.status === 'translated') byId.set(r.id, { title: r.title?.trim() ?? '', body: r.body?.trim() ?? '' });
+
+    return Math.max(0, ...results.map((r) => (r.status === 'pending' ? r.retryAfterMs ?? 0 : 0)));
+  };
+
+  await Promise.all((host.translation?.batches ?? []).map(async (batch) => {
+    try {
+      const wait = await ask(batch);
+
+      if (!wait) return;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      await ask(batch);
+    } catch {}
+  }));
+
+  return [...byId];
+};
+
+const fromJson = (page: JsonPage): ReviewPage => ({
+  reviews: page.payload.reviewList.reviews.map((r) => ({
+    id: r.id,
+    rating: r.rating,
+    title: r.title?.trim() ?? '',
+    body: r.body?.trim() ?? '',
+    verified: !!r.verifiedPurchase,
+    meta: r.dateText ?? '',
+    format: r.variationText ? cleanFormat(r.variationText) : undefined,
+  })),
+  shares: () => {
+    const stars = page.payload.ratings?.histogram ?? [];
+
+    return { fiveStars: stars[4] ?? 0, oneStars: stars[0] ?? 0 };
+  },
+  translate: () => translateJson(page),
+});
+
+// Pages 2 to `last`, from page 2's link. Its token is base64 of
+// "<timestamp>\0<reviews to skip>", so no page has to wait for the one before.
+// Empty if the token ever reads otherwise: the walk then follows each page's link.
+const pageUrls = (page2: string, last: number): string[] => {
+  const url = new URL(page2, location.origin);
+
+  try {
+    const [at, skip] = atob(url.searchParams.get('nextPageToken') ?? '').split('\0');
+
+    if (skip !== '10') return [];
+
+    return Array.from({ length: Math.max(0, last - 1) }, (_, i) => {
+      url.searchParams.set('pageNumber', String(i + 2));
+      url.searchParams.set('nextPageToken', btoa(`${at}\0${(i + 1) * 10}`));
+
+      return url.href;
+    });
+  } catch {
+    return [];
+  }
+};
+
+type OnPage = (page: ReviewPage, n: number) => 'stop' | void;
+
+const walkJson = async (first: JsonPage, onPage: OnPage): Promise<boolean> => {
+  const { contractVersion, reviewList, pagination } = first.payload;
+
+  const read = async (url: string) => {
+    try {
+      const res = await fetch(`${url}&arpContractVersion=${contractVersion}`, {
+        credentials: 'include',
+        headers: { accept: 'application/vnd.customer-reviews.react+json', 'anti-csrftoken-a2z': first.host.csrfToken },
+      });
+
+      return JsonPage.safeParse(await res.json()).data ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const count = ratingCount(reviewList.reviewCountText ?? '') ?? Infinity;
+  const last = Math.min(NUMBER_OF_PAGES_TO_PARSE, Math.ceil(count / 10));
+  const ahead = pagination.nextAjaxUrl ? pageUrls(pagination.nextAjaxUrl, last).map(read) : [];
+  let page: JsonPage | null = first;
+
+  for (let n = 1; ; n++) {
+    const stopped = onPage(fromJson(page), n) === 'stop';
+
+    if (!page.payload.reviewList.reviews.length) return true;
+
+    if (stopped) return false;
+    const next: string | null | undefined = page.payload.pagination.nextAjaxUrl;
+
+    if (!next || n === NUMBER_OF_PAGES_TO_PARSE) return true;
+    page = await (ahead[n - 1] ?? read(next));
+
+    if (!page) return false;
+  }
+};
+
 // Amazon's redesigned page puts the rating line in a bottom-aligned flex row beside
 // the brand logo, above the title: the panel there drags logo, title and images down.
 // There both panels share one slot under the variant picker, after price and buy
@@ -299,7 +461,7 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
   // course — out of pages or out of budget — rather than stopping early on a
   // failed fetch or a 'stop': only a whole sample is worth caching.
   const fetchReviewPages = async (
-    onPage: (doc: Document, page: number) => 'stop' | void,
+    onPage: OnPage,
     extraParams: Record<string, string> = {},
   ): Promise<boolean> => {
     const parser = new DOMParser();
@@ -316,7 +478,9 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
 
       let html = '';
 
-      if (!portalFailed) {
+      // The redesigned layout's product page has no token, and the POST is refused
+      // without one: its first page comes from the GET, which says which layout it is.
+      if (!portalFailed && (page > 1 || antiCsrf)) {
         try {
           const res = await fetch(portalUrl, {
             method: 'POST', credentials: 'include', headers: portalHeaders,
@@ -343,7 +507,12 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
 
       if (!html) return false;
 
-      if (onPage(parser.parseFromString(html, 'text/html'), page) === 'stop') return false;
+      const doc = parser.parseFromString(html, 'text/html');
+      const first = page === 1 ? embeddedPage(doc) : null;
+
+      if (first) return walkJson(first, onPage);
+
+      if (onPage(fromDocument(doc), page) === 'stop') return false;
 
       const tokenMatch = html.match(/nextPageToken[^:]*?:\s*(?:&quot;|")([^"&]+)/);
       nextToken = tokenMatch?.[1] ?? null;
@@ -388,6 +557,16 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
     return [...byId];
   };
 
+  const fromDocument = (doc: Document): ReviewPage => ({
+    reviews: [...doc.querySelectorAll('[data-hook="review"]')].flatMap((review) => {
+      const id = reviewId(review);
+
+      return id ? [{ ...parseFilteredReview(review), id }] : [];
+    }),
+    shares: () => getRatingPercentages(doc),
+    translate: () => translatePage(doc),
+  });
+
   // The walk's reviews: the Sample, and a summary point's cards. Its pages are
   // translated once it's done — neither the score nor the summary waits on them —
   // and the reviews kept as long as the scores the same walk produced: a shorter
@@ -395,26 +574,21 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
   // could start.
   const reviewsKey = `ars-reviews-v2-${cacheASIN}`;
 
-  const readReviews = (doc: Document, seen: Set<string>, into: FilteredReview[]) => {
-    const found = doc.querySelectorAll('[data-hook="review"]');
-
-    for (const review of found) {
-      const id = reviewId(review);
-
-      if (!id || seen.has(id)) continue;
-      seen.add(id);
-      const r = parseFilteredReview(review);
+  const readReviews = ({ reviews }: ReviewPage, seen: Set<string>, into: FilteredReview[]) => {
+    for (const r of reviews) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
 
       if (r.body) into.push(r);
     }
 
-    return found.length;
+    return reviews.length;
   };
 
   // The walk's own, which its translations land on — none, when it found none.
   let kept: FilteredReview[] | undefined;
 
-  const keepReviews = async (reviews: FilteredReview[], pages: Document[]) => {
+  const keepReviews = async (reviews: FilteredReview[], pages: ReviewPage[]) => {
     kept = reviews;
 
     if (!reviews.length) return;
@@ -422,7 +596,7 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
     cacheSet(reviewsKey, reviews);
     const byId = new Map(reviews.map((r) => [r.id, r]));
 
-    for (const [id, shown] of (await Promise.all(pages.map(translatePage))).flat()) {
+    for (const [id, shown] of (await Promise.all(pages.map((page) => page.translate()))).flat()) {
       const r = byId.get(id);
 
       if (r) r.shown = shown;
@@ -438,11 +612,11 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
 
     const seen = new Set<string>();
     const reviews: FilteredReview[] = [];
-    const pages: Document[] = [];
-    await fetchReviewPages((doc, page) => {
-      pages.push(doc);
+    const pages: ReviewPage[] = [];
+    await fetchReviewPages((read, page) => {
+      pages.push(read);
       const before = seen.size;
-      const total = readReviews(doc, seen, reviews);
+      const total = readReviews(read, seen, reviews);
 
       if (total > 0 && seen.size === before) {
         console.warn(`[ARS] Page ${page}: all ${total} reviews were duplicates — pagination broken, stopping`);
@@ -475,7 +649,7 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
     if (adjusted) adjusted.title = `The score of ${addCommas(scores.total.calculated)}, scaled by the newest reviews' share`;
   };
 
-  // The scoring walk: ten cursor-chained pages, so inherently one after another.
+  // The scoring walk.
   let walked: Promise<void> = Promise.resolve();
 
   if (!usedCache) {
@@ -550,12 +724,12 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
 
     const seenReviewIds = new Set<string>();
     const walkedReviews: FilteredReview[] = [];
-    const pages: Document[] = [];
-    walked = fetchReviewPages((syntheticDocument, page) => {
-      pages.push(syntheticDocument);
+    const pages: ReviewPage[] = [];
+    walked = fetchReviewPages((read, page) => {
+      pages.push(read);
 
       if (!totalRatingPercentages) {
-        totalRatingPercentages = getRatingPercentages(syntheticDocument);
+        totalRatingPercentages = read.shares();
 
         const { calculatedScore, totalScorePercentage } = setTotalRatingsScore(
           totalRatingPercentages, numOfRatingsElement, numOfRatings
@@ -564,39 +738,26 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
         scores.total = { calculated: calculatedScore, percentage: totalScorePercentage };
       }
 
-      const reviews = syntheticDocument.querySelectorAll('[data-hook="review"]');
+      const { reviews } = read;
 
       if (!reviews.length) return 'stop';
 
       const prevSeen = seenReviewIds.size;
 
       for (const review of reviews) {
-        const id = reviewId(review);
+        if (seenReviewIds.has(review.id)) continue;
+        seenReviewIds.add(review.id);
 
-        if (!id || seenReviewIds.has(id)) continue;
-        seenReviewIds.add(id);
-        const parsed = parseFilteredReview(review);
+        if (review.body) walkedReviews.push(review);
+        const { rating, format } = review;
 
-        if (parsed.body) walkedReviews.push(parsed);
-
-        const ratingElement = review.querySelector('[data-hook="review-star-rating"], [data-hook="cmps-review-star-rating"]');
-
-        if (!ratingElement) continue;
-
+        if (!rating) continue;
         numberOfParsedReviews++;
-        const format = review.querySelector('a[data-hook="format-strip"]');
 
-        const ratingText = ratingElement.textContent || '';
-        const ratingMatch = ratingText.match(/(\d)(?:\.\d)?/);
-
-        if (!ratingMatch) continue;
-        const rating = parseInt(ratingMatch[1]);
-        const cleanedFormat = format && cleanFormatStrip(format);
-
-        if (cleanedFormat) formatCounts[cleanedFormat] = (formatCounts[cleanedFormat] ?? 0) + 1;
+        if (format) formatCounts[format] = (formatCounts[format] ?? 0) + 1;
 
         if (rating === 5 || rating === 1) {
-          if (cleanedFormat) formatRatings[cleanedFormat] = (formatRatings[cleanedFormat] ?? 0) + starRatingsToLikeDislikeMapping[rating];
+          if (format) formatRatings[format] = (formatRatings[format] ?? 0) + starRatingsToLikeDislikeMapping[rating];
 
           scores.recent.absolute += starRatingsToLikeDislikeMapping[rating];
         }
@@ -632,7 +793,7 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
         stats.remove();
         const noReviews = document.createElement('div');
         noReviews.className = 'ars-empty';
-        noReviews.textContent = 'No local reviews available for analysis';
+        noReviews.textContent = complete ? 'No local reviews available for analysis' : 'Couldn’t load the reviews';
         wrapper.appendChild(noReviews);
       }
     });
@@ -679,11 +840,11 @@ const getRatingSummary = async (productSIN: string, numOfRatingsElement: HTMLEle
     const seen = new Set<string>();
     const reviews: FilteredReview[] = [];
     const translating: Promise<[string, Shown][]>[] = [];
-    await fetchReviewPages((doc) => {
+    await fetchReviewPages((page) => {
       const before = seen.size;
 
-      if (!readReviews(doc, seen, reviews) || seen.size === before) return 'stop';
-      translating.push(translatePage(doc));
+      if (!readReviews(page, seen, reviews) || seen.size === before) return 'stop';
+      translating.push(page.translate());
     }, { filterByKeyword: term });
     const translated = new Map((await Promise.all(translating)).flat());
 
