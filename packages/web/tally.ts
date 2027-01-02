@@ -421,26 +421,28 @@ export async function questionsOf(thread: Thread, { provider, reasoningEffort }:
   return questions;
 }
 
-// The answer to the last question in `chat`, kept for the same comments, so asking
-// it again costs nothing on any device. One asked earlier in the chat is looked up
-// as it was then, and a follow-up also as if it were asked on its own. An answer
+// The answer to the last question in `chat`, kept for the same post and comments, so
+// asking it again costs nothing on any device. Points move by the minute, so they
+// don't count as a change. A question asked earlier in the chat is answered as it was
+// then, and a follow-up is also looked up as if it were asked on its own. An answer
 // its client left is only part of one, so it isn't kept.
 db.run('CREATE TABLE IF NOT EXISTS thread_answers (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts INTEGER NOT NULL)');
 
 const getAnswer = db.prepare<{ v: string }, [string]>('SELECT v FROM thread_answers WHERE k = ?');
 const putAnswer = db.prepare<void, [string, string, number]>('INSERT OR REPLACE INTO thread_answers (k, v, ts) VALUES (?, ?, ?)');
-const ANSWERING = Bun.hash(threadAskRequest({ id: '', title: '', text: '', comments: [] }, []).instructions).toString(36);
+const ANSWERING = threadAskRequest({ id: '', title: '', text: '', comments: [] }, []).instructions;
 
 export async function answerOf(thread: Thread, chat: ThreadTurn[], onText: (text: string) => void, options: AskOptions = {}): Promise<void> {
-  const turns = chat.map(({ question, answer }) => [normalizeQuestion(question), answer]);
-  const asked = turns.at(-1)![0];
-  const before = turns.slice(0, turns.findIndex(([question]) => question === asked));
-  const keyAfter = (earlier: typeof turns) => `${thread.id}:${options.provider ?? ''}:${options.reasoningEffort ?? ''}:${ANSWERING}:${sampleKey(thread.comments)}:${Bun.hash(JSON.stringify([earlier, asked])).toString(36)}`;
+  const last = chat.at(-1)!;
+  const asked = normalizeQuestion(last.question);
+  const before = chat.slice(0, chat.findIndex((turn) => normalizeQuestion(turn.question) === asked));
+  const read = [thread.id, thread.title, thread.text, thread.author, thread.comments.map((c) => [c.id, c.author, c.body]).sort()];
+  const keyAfter = (earlier: ThreadTurn[]) => new Bun.CryptoHasher('sha256').update(JSON.stringify([options.provider, options.reasoningEffort, ANSWERING, read, earlier, asked])).digest('hex');
   const k = keyAfter(before);
-  const hit = getAnswer.get(k) ?? getAnswer.get(keyAfter([]));
+  const hit = getAnswer.get(k) ?? (before.length ? getAnswer.get(keyAfter([])) : null);
 
   if (hit) return onText(hit.v);
-  const answer = await askThread(thread, chat, onText, options);
+  const answer = await askThread(thread, [...before, last], onText, options);
 
   if (answer.trim() && !options.abortSignal?.aborted) putAnswer.run(k, answer, Date.now());
 }

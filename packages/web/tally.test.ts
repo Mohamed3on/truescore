@@ -280,7 +280,7 @@ describe('tallyOption', () => {
 
 describe('answerOf', () => {
   afterEach(() => setModel(null));
-  test('a question asked again is answered from the last time, until the thread grows', async () => {
+  test('a question asked again is answered from the last time, until its comments change', async () => {
     let calls = 0;
     setModel(fakeModel(() => `answer ${++calls}`));
     const thread = threadWith([comment('a', 'Sony')]);
@@ -299,6 +299,8 @@ describe('answerOf', () => {
     // On its own, "Why?" isn't the follow-up it was.
     expect(await ask([{ question: 'Why?' }])).toBe('answer 3');
     expect(await ask([{ question: 'Which one?' }], { ...thread, comments: [...thread.comments, comment('b', 'Bose')] })).toBe('answer 4');
+    expect(await ask([{ question: 'Which one?' }], { ...thread, comments: [comment('a', 'Edit: not Sony')] })).toBe('answer 5');
+    expect(await ask([{ question: 'Which one?' }], { ...thread, comments: [comment('a', 'Sony', { score: 90 })] })).toBe('answer 1');
   });
 
   test("an answer its client left isn't kept", async () => {
