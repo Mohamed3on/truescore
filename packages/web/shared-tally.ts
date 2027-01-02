@@ -1,7 +1,8 @@
-import { countsInTally, plainComment, QUOTE_CHARS, rankTally, speakersOf, STANCE_MARKS, streamNdjson, syncNodes, tallyLeads, tallySides, type OptionTally, type TallyCount, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
+import { countsInTally, plainComment, QUOTE_CHARS, rankTally, speakersOf, streamNdjson, syncNodes, tallyLeads, tallySides, type OptionTally, type TallyCount, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
 import { z } from 'zod';
 import { counted, numberLabel, resultButton, resultNode as node } from './shared-dom';
 import { renderMarkdown } from './markdown';
+import { bubble, clouds, icon, rowScale, strip, type Mark } from './tally-bubbles';
 
 const historySchema = z.array(z.object({ question: z.string(), answer: z.string().optional() })).catch([]);
 
@@ -23,12 +24,12 @@ function threadHistory(key: string) {
   };
 }
 
-function segments<T extends string>(label: string, choices: [T, string][], select: (value: T) => void) {
+function segments<T extends string>(label: string, choices: [T, string, SVGElement?][], select: (value: T) => void) {
   const group = node('fieldset', '', 'tally-segments');
   const options = node('div', '', 'tally-segment-options');
   group.append(node('legend', label, 'visually-hidden'), options);
 
-  for (const [value, text] of choices) {
+  for (const [value, text, drawing] of choices) {
     const row = node('label');
     const radio = node('input');
     radio.type = 'radio';
@@ -36,7 +37,10 @@ function segments<T extends string>(label: string, choices: [T, string][], selec
     radio.value = value;
     radio.checked = value === choices[0]?.[0];
     radio.addEventListener('change', () => select(value));
-    row.append(radio, node('span', text));
+    const face = node('span', text);
+
+    if (drawing) face.prepend(drawing);
+    row.append(radio, face);
     options.append(row);
   }
 
@@ -109,7 +113,10 @@ function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: Readonly
   input.enterKeyHint = 'send';
   input.maxLength = 3000;
   input.required = true;
-  const send = resultButton('Ask', 'submit');
+  const send = resultButton('', 'submit');
+  send.classList.add('tally-send');
+  send.setAttribute('aria-label', 'Ask');
+  send.append(icon('send'));
   const log = node('div', '', 'tally-chat');
   const status = node('p', '', 'shared-meta');
   status.setAttribute('role', 'status');
@@ -193,8 +200,15 @@ function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: Readonly
 
 const RECEIPTS_SHOWN = 3;
 
+// The comments drawn while a Tally is read: the most upvoted, enough to fill the stage.
+const READING_SHOWN = 70;
+
+const SIDES = { praise: 'For', complain: 'Against', mixed: 'Mixed', off: 'Off topic' };
+
 export function mountTally(root: HTMLElement, thread: Thread, url: string, signal: AbortSignal) {
-  const eligible = thread.comments.filter(countsInTally).length;
+  const counting = thread.comments.filter(countsInTally);
+  const eligible = counting.length;
+  const scale = rowScale(counting.map((comment) => comment.score));
   const byId = new Map(thread.comments.map((comment) => [comment.id, comment]));
   const options = new Map<string, OptionTally>();
   const reasons = new Map<string, string>();
@@ -209,6 +223,10 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   let settled = false;
   let hasProducts = false;
   let drawFrame: number | undefined;
+
+  // The winner whose comments are open under the stage, and what the stage was drawn from.
+  let openLead: string | undefined;
+  let staged = '';
   const bar = node('div', '', 'tally-bar');
   const status = node('p', `Reading ${counted(eligible, 'comment')}…`, 'shared-meta tally-status');
   status.setAttribute('role', 'status');
@@ -230,7 +248,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
 
   showEditor(false);
   edit.addEventListener('click', () => showEditor(Boolean(editor.hidden)));
-  const counting = node('p', '', 'shared-meta');
+  const answering = node('p', '', 'shared-meta');
   const form = node('form', '', 'shared-form');
   const input = node('input');
   input.setAttribute('aria-label', 'Question to tally');
@@ -254,10 +272,10 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   const reset = resultButton('Use the original question');
   reset.hidden = true;
   form.append(input, recent, submit);
-  editor.append(counting, form, suggest, reset, suggestions);
+  editor.append(answering, form, suggest, reset, suggestions);
 
   const showQuestion = (text: string) => {
-    counting.textContent = text && `Counting answers to: ${text}`;
+    answering.textContent = text && `Counting answers to: ${text}`;
     asked.textContent = activeQuestion;
   };
 
@@ -265,9 +283,20 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   const heading = node('span', 'Options');
   const products = segments<TallyLevel>('Show', [['makers', 'Makers'], ['products', 'Products']], (value) => { level = value; redraw(); });
   products.hidden = true;
-  const sort = segments<TallyView>('Rank by', [['people', 'People'], ['upvotes', 'Upvotes']], (value) => { view = value; redraw(); });
+  const sort = segments<TallyView>('Rank by', [['people', 'People', icon('people')], ['upvotes', 'Upvotes', icon('upvotes')]], (value) => { view = value; redraw(); });
   sort.classList.add('tally-sort');
   head.append(heading, products, sort);
+  const stage = node('div', '', 'tally-stage');
+  const leadDetails = node('div', '', 'tally-row-details tally-lead-details');
+  leadDetails.id = 'tally-lead-details';
+  leadDetails.hidden = true;
+  const legend = node('p', '', 'tally-legend');
+  legend.append(...(['praise', 'complain', 'mixed'] as const).map((stance) => {
+    const key = node('span', SIDES[stance]);
+    key.prepend(node('i', '', `tally-bubble tally-${stance}`));
+
+    return key;
+  }), 'Comments, sized by upvotes');
   const list = node('ol', '', 'tally-list');
   const once = node('details', '', 'shared-disclosure tally-once');
   const countOnce = node('summary');
@@ -276,7 +305,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   once.hidden = true;
   const home = node('a', 'Check another link', 'tally-home');
   home.href = '/';
-  root.append(bar, asked, editor, retry, head, list, once, home);
+  root.append(bar, asked, editor, retry, stage, leadDetails, legend, head, list, once, home);
 
   if (thread.comments.length) mountAsk(root, thread, url, byId, signal);
 
@@ -291,12 +320,11 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
 
     const items = entries.map(({ comment, stance }) => {
       const item = node('li');
-      const side = { praise: 'For', complain: 'Against', mixed: 'Mixed', off: 'Off topic' }[stance];
       const link = commentLink(url, comment.id, '');
-      link.append(node('span', `${STANCE_MARKS[stance].text} ${side}`, `tally-stance tally-${stance}`), `${counted(comment.score, 'point')} · u/${comment.author}`);
+      link.append(node('span', SIDES[stance], `tally-stance tally-${stance}`), `${counted(comment.score, 'upvote')} · u/${comment.author}`);
       const text = plainComment(comment.body);
       const quote = node('div', text, 'tally-quote');
-      item.append(link, quote);
+      item.append(bubble({ id: comment.id, score: comment.score, stance }, scale), link, quote);
 
       if (text.length > QUOTE_CHARS) {
         quote.textContent = `${text.slice(0, QUOTE_CHARS)}…`;
@@ -325,20 +353,48 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     return [comments, all];
   };
 
-  const netFigure = (count: TallyCount, by: TallyView, first: boolean) => {
+  const netFigure = (count: TallyCount, by: TallyView, main: boolean) => {
     const [forCount, againstCount] = tallySides(count, by);
     const net = forCount - againstCount;
-    const tone = first ? ' tally-praise' : net < 0 ? ' tally-complain' : '';
-    const figure = node('span', `${net > 0 ? '+' : net < 0 ? '−' : ''}${numberLabel(Math.abs(net))}`, `tally-net${by === view ? ' tally-sorted' : ''}${tone}`);
-    figure.append(node('span', ` ${by}`, 'visually-hidden'));
+    const figure = node('span', '', `tally-net${main ? ' tally-net-main' : ''}${net < 0 ? ' tally-below' : ''}`);
+    figure.append(icon(by), `${net > 0 ? '+' : net < 0 ? '−' : ''}${numberLabel(Math.abs(net))}`, node('span', ` ${by}`, 'visually-hidden'));
 
     return figure;
   };
 
-  const splitLine = ({ for: forCount, against, mixed, upFor, upAgainst }: TallyCount) => {
-    const upvotes = upAgainst ? ` · upvotes ${numberLabel(upFor)} for, ${numberLabel(upAgainst)} against` : '';
+  // Both nets, the one it leads or is ranked by larger.
+  const figures = (count: TallyCount, main: TallyView[]) => {
+    const box = node('span', '', 'tally-figures');
+    const order = (['people', 'upvotes'] as const).toSorted((a, b) => Number(main.includes(b)) - Number(main.includes(a)));
+    box.append(...order.map((by) => netFigure(count, by, main.includes(by))));
 
-    return node('p', `${numberLabel(forCount)} for · ${numberLabel(against)} against · ${numberLabel(mixed)} mixed${upvotes}`, 'shared-meta');
+    return box;
+  };
+
+  const marksOf = (reads: TitleTally['reads']) => Object.entries(reads).flatMap(([id, stance]): Mark[] => {
+    const comment = byId.get(id);
+
+    return comment && stance !== 'off' ? [{ id, score: comment.score, stance }] : [];
+  });
+
+  // How the people who spoke of it split.
+  const splitBar = ({ for: forCount, against, mixed }: TallyCount) => {
+    const box = node('div', '', 'tally-split');
+    const track = node('div', '', 'tally-split-track');
+    const labels = node('div', '', 'tally-split-labels');
+    track.setAttribute('aria-hidden', 'true');
+
+    for (const [people, stance] of [[forCount, 'praise'], [mixed, 'mixed'], [against, 'complain']] as const) {
+      if (!people) continue;
+      const part = node('span', '', `tally-${stance}`);
+      part.style.flexGrow = String(people);
+      track.append(part);
+      labels.append(node('span', `${numberLabel(people)} ${SIDES[stance].toLowerCase()}`, `tally-stance tally-${stance}`));
+    }
+
+    box.append(track, labels);
+
+    return box;
   };
 
   type Row = ReturnType<typeof rankTally>['ranked'][number];
@@ -349,46 +405,47 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     products.hidden = !hasProducts;
     heading.hidden = hasProducts;
 
-    // Both firsts go on top, the one the ranking is by leading, once every count is in.
-    const leads = settled ? tallyLeads(rows.ranked.map(({ tally }) => tally)) : {};
-    const pinned = [leads[view], leads[view === 'people' ? 'upvotes' : 'people']];
-    const place = ({ tally }: Row) => (pinned.includes(tally) ? pinned.indexOf(tally) : pinned.length);
-
-    const buildRow = ({ tally, titles, maker }: Row, within = maker): HTMLElement => {
-      const key = within ? `${within}/${tally.key}` : tally.key;
-      const firsts = (['people', 'upvotes'] as const).filter((by) => leads[by] === tally);
+    const evidence = ({ tally, titles }: Row): HTMLElement[] => {
+      const parts: HTMLElement[] = [splitBar(tally.count)];
       const reason = reasons.get(tally.key);
-      const state = JSON.stringify([view, maker, firsts, reason, tally.count, titles.length]);
+
+      if (reason) parts.unshift(node('p', reason, 'tally-reason'));
+
+      if (titles.length) {
+        const nested = node('ol', '', 'tally-list');
+        nested.append(...titles.map((title) => buildRow({ tally: title, titles: [] }, tally.name)));
+        parts.push(nested);
+      }
+
+      return [...parts, ...receipts(tally)];
+    };
+
+    const nameOf = ({ tally, maker }: Row) => {
+      const label = node('span', '', 'tally-name');
+      label.append(node('span', tally.name, 'tally-title'));
+
+      if (maker && !tally.name.toLowerCase().includes(maker.toLowerCase())) label.append(node('small', maker));
+
+      return label;
+    };
+
+    const buildRow = (row: Row, within = row.maker): HTMLElement => {
+      const { tally, titles, maker } = row;
+      const key = within ? `${within}/${tally.key}` : tally.key;
+      const state = JSON.stringify([view, maker, reasons.get(tally.key), tally.count, titles.length]);
       const before = drawn.get(key);
 
       if (before?.state === state) return before.item;
-      const item = node('li', '', firsts.length ? 'tally-lead' : '');
+      const item = node('li');
       const disclosure = node('details', '', 'tally-row');
       disclosure.dataset.tallyKey = key;
       disclosure.open = open.has(key);
       const summary = node('summary');
-      const label = node('span', '', 'tally-name');
-
-      if (firsts.length) label.append(node('span', `Most ${firsts.join(' and ')}`, 'tally-badge'));
-      label.append(node('span', tally.name, 'tally-title'));
-
-      if (maker && !tally.name.toLowerCase().includes(maker.toLowerCase())) label.append(node('small', maker));
-      summary.append(label, netFigure(tally.count, 'people', firsts.includes('people')), netFigure(tally.count, 'upvotes', firsts.includes('upvotes')));
-
-      if (reason) summary.append(node('span', reason, 'tally-reason'));
-      const evidence = node('div', '', 'tally-row-details');
+      summary.append(nameOf(row), strip(marksOf(tally.reads), scale), figures(tally.count, [view]));
+      const details = node('div', '', 'tally-row-details');
 
       const drawEvidence = () => {
-        if (evidence.children.length) return;
-        evidence.append(splitLine(tally.count));
-
-        if (titles.length) {
-          const nested = node('ol', '', 'tally-list');
-          nested.append(...titles.map((title) => buildRow({ tally: title, titles: [] }, tally.name)));
-          evidence.append(nested);
-        }
-
-        evidence.append(...receipts(tally));
+        if (!details.children.length) details.append(...evidence(row));
       };
 
       if (open.has(key)) drawEvidence();
@@ -400,12 +457,79 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
           drawEvidence();
         } else open.delete(key);
       });
-      disclosure.append(summary, evidence);
+      disclosure.append(summary, details);
       item.append(disclosure);
       drawn.set(key, { state, item });
 
       return item;
     };
+
+    // The stage shows the thread's comments colouring in as they're read, then the
+    // two firsts: most people for it, and most upvotes.
+    const leads = settled ? tallyLeads(rows.ranked.map(({ tally }) => tally)) : {};
+
+    const winners = rows.ranked.filter(({ tally }) => tally === leads.people || tally === leads.upvotes)
+      .sort((a) => (a.tally === leads.people ? -1 : 1));
+
+    const drawStage = () => {
+      const state = JSON.stringify(settled ? [level, ...winners.map(({ tally }) => tally.key)] : 'reading');
+      stage.hidden = settled && !winners.length;
+
+      if (state !== staged) {
+        staged = state;
+        stage.classList.toggle('tally-solo', settled && winners.length === 1);
+
+        if (!settled) {
+          const marks = counting.toSorted((a, b) => b.score - a.score).slice(0, READING_SHOWN).map(({ id, score }) => ({ id, score }));
+          stage.replaceChildren(...(marks.length ? clouds([marks], 1.9) : []));
+        } else {
+          const drawings = winners.length ? clouds(winners.map(({ tally }) => marksOf(tally.reads)), winners.length > 1 ? 1.5 : 1) : [];
+          stage.replaceChildren(...winners.map((row, index) => {
+            const { tally } = row;
+            const firsts = (['people', 'upvotes'] as const).filter((by) => leads[by] === tally);
+            const tile = node('button', '', 'tally-tile');
+            tile.type = 'button';
+            tile.dataset.lead = tally.key;
+            tile.setAttribute('aria-controls', leadDetails.id);
+            const text = node('span', '', 'tally-tile-text');
+            text.append(node('span', `Most ${firsts.join(' and ')}`, 'tally-badge'), nameOf(row), figures(tally.count, firsts));
+            text.append(node('span', '', 'tally-reason'));
+            tile.append(drawings[index]!, text);
+            tile.addEventListener('click', () => {
+              openLead = openLead === tally.key ? undefined : tally.key;
+              redraw();
+            });
+
+            return tile;
+          }));
+        }
+
+        leadDetails.replaceChildren();
+      }
+
+      if (!settled) {
+        for (const option of options.values()) {
+          for (const [id, stance] of Object.entries(option.reads)) {
+            if (stance !== 'off') stage.querySelector(`[data-comment="${CSS.escape(id)}"]`)?.setAttribute('class', `tally-${stance}`);
+          }
+        }
+      }
+
+      const shown = winners.find(({ tally }) => tally.key === openLead);
+      const shownState = JSON.stringify([shown?.tally.key, shown && reasons.get(shown.tally.key), view]);
+
+      for (const tile of stage.querySelectorAll<HTMLElement>('.tally-tile')) {
+        tile.setAttribute('aria-expanded', String(tile.dataset.lead === shown?.tally.key));
+        tile.querySelector('.tally-reason')!.textContent = reasons.get(tile.dataset.lead!) ?? '';
+      }
+
+      if (leadDetails.hidden === !shown && leadDetails.dataset.shown === shownState && leadDetails.children.length) return;
+      leadDetails.dataset.shown = shownState;
+      leadDetails.hidden = !shown;
+      leadDetails.replaceChildren(...(shown ? evidence(shown) : []));
+    };
+
+    drawStage();
 
     const waiting = [...pending].map(([key, name]) => {
       const before = drawn.get(`pending/${key}`);
@@ -418,7 +542,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
       return item;
     });
 
-    syncNodes(list, [...rows.ranked.toSorted((a, b) => place(a) - place(b)).map((row) => buildRow(row)), ...waiting]);
+    syncNodes(list, [...rows.ranked.filter((row) => !winners.includes(row)).map((row) => buildRow(row)), ...waiting]);
     syncNodes(onceList, rows.once.map((row) => buildRow(row)));
     once.hidden = !rows.once.length;
     countOnce.textContent = `Named by one person · ${numberLabel(rows.once.length)}`;
@@ -508,6 +632,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     reasons.clear();
     open.clear();
     drawn.clear();
+    openLead = undefined;
     redraw();
     status.textContent = `Reading ${counted(eligible, 'comment')}…`;
 
@@ -557,6 +682,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
 
   submit.disabled = true;
   reset.disabled = true;
+  redraw();
 
   return onEvent;
 }
