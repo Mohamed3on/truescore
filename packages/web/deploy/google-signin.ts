@@ -227,8 +227,11 @@ async function openPhonePage(chrome: Chrome, onAccount: (a: Account) => Promise<
   return { url: `http://${ip}:${PORT}${path}`, say: (text: string) => { for (const p of phones) p.send(`:${text}`); }, stop: () => server.stop(true) };
 }
 
+// The service can write its own code and .env, so root runs neither: they run as the service.
+const AS_SERVICE = 'runuser -u truescore -- env HOME=/home/truescore';
+
 // A mint with these cookies, beside the live server, and in a folder of its own.
-const TRIAL = `cd /opt/truescore/packages/web && d=$(mktemp -d) && bun --env-file=/opt/truescore/.env -e 'const e=process.env;e.TRUESCORE_ACCOUNT_COOKIES=require("fs").readFileSync(0,"utf8").trim();e.TRUESCORE_CACHE_PATH="'$d'/cache.json";e.TRUESCORE_COOKIES_PATH="'$d'/cookies.json";await (await import("./maps-minter.ts")).mintMapsCreds();process.exit(0)' 2>&1 | grep type=mint; rm -r "$d"`;
+const TRIAL = `cd /opt/truescore/packages/web && d=$(${AS_SERVICE} mktemp -d) && ${AS_SERVICE} bun --env-file=/opt/truescore/.env -e 'const e=process.env;e.TRUESCORE_ACCOUNT_COOKIES=require("fs").readFileSync(0,"utf8").trim();e.TRUESCORE_CACHE_PATH="'$d'/cache.json";e.TRUESCORE_COOKIES_PATH="'$d'/cookies.json";await (await import("./maps-minter.ts")).mintMapsCreds();process.exit(0)' 2>&1 | grep type=mint; ${AS_SERVICE} rm -r "$d"`;
 
 // Puts the cookies in the server's .env once a mint with them reads reviews: a sign-in Google caps never replaces one
 // that works.
@@ -239,7 +242,7 @@ async function sendToServer(cookies: string): Promise<boolean> {
 
   if (!/result=ok .*signedIn=true/.test(trial)) return false;
 
-  await onBox('root', `bun -e 'const fs=require("fs"),p="/opt/truescore/.env",q=String.fromCharCode(39),l="TRUESCORE_ACCOUNT_COOKIES="+q+fs.readFileSync(0,"utf8").trim()+q,t=fs.readFileSync(p,"utf8"),r=/^TRUESCORE_ACCOUNT_COOKIES=.*$/m;fs.writeFileSync(p,r.test(t)?t.replace(r,()=>l):t.trimEnd()+"\\n"+l+"\\n")' && systemctl restart truescore`, cookies);
+  await onBox('root', `cd /opt/truescore && ${AS_SERVICE} bun -e 'const fs=require("fs"),p="/opt/truescore/.env",q=String.fromCharCode(39),l="TRUESCORE_ACCOUNT_COOKIES="+q+fs.readFileSync(0,"utf8").trim()+q,t=fs.readFileSync(p,"utf8"),r=/^TRUESCORE_ACCOUNT_COOKIES=.*$/m;fs.writeFileSync(p,r.test(t)?t.replace(r,()=>l):t.trimEnd()+"\\n"+l+"\\n")' && systemctl restart truescore`, cookies);
   await Bun.sleep(15_000);
 
   return !!await until(40_000, signedInOnServer, 3000);
