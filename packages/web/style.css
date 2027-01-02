@@ -193,15 +193,15 @@ body[data-state] .hero,
 body[data-state] .hint,
 body[data-state] .explainer,
 body[data-state] .places { display: none; }
-body[data-state="shared"] .session-banner { display: none; }
+body[data-shared] .session-banner { display: none; }
 
 .check-another { display: none; }
-body[data-state="shared"] main { max-width: 46rem; }
-body[data-state="shared"] main > header { justify-content: space-between; margin-block-end: 1.25rem; }
-body[data-state="shared"] .check-another { display: inline-flex; }
-body[data-state="shared"] form#form { display: none; }
+body[data-shared] main { max-width: 46rem; }
+body[data-shared] main > header { justify-content: space-between; margin-block-end: 1.25rem; }
+body[data-shared] .check-another { display: inline-flex; }
+body[data-shared] :is(form#form, #result) { display: none; }
 
-.shared-result {
+.shared-result, body[data-state="loading"][data-shared] .status {
   --panel-pad: clamp(1rem, 3.5vw, 2rem);
   overflow-wrap: anywhere;
   padding: var(--panel-pad);
@@ -429,7 +429,6 @@ body[data-state="shared"] form#form { display: none; }
 .tally-stance { color: var(--tone); font-weight: 500; }
 .tally-quote { font-size: 0.875rem; }
 .tally-quote > :first-child { margin-block-start: 0; }
-.tally-home { display: none; }
 
 .tally-dock { position: sticky; inset-block-end: 0; z-index: 2; margin-block-end: calc(-1 * var(--panel-pad)); border-block-start: 1px solid rgba(255,255,255,0.12); border-radius: 0 0 15px 15px; background: #0e1018; }
 .shared-form .tally-send { display: flex; inline-size: 44px; padding: 0; border-color: transparent; background: var(--teal); color: #0a0c12; }
@@ -450,19 +449,20 @@ body[data-state="shared"] form#form { display: none; }
   .shared-result .tally-receipts > li > a:hover, .tally-text-button:hover { text-decoration: underline; }
 }
 @media (max-width: 559px) {
-  .shared-result { margin-inline: -16px; border-inline: 0; border-radius: 0; }
+  .shared-result, body[data-state="loading"][data-shared] .status { margin-inline: -16px; border-inline: 0; border-radius: 0; }
   .shared-result h1 { font-size: 1.3125rem; }
 
-  /* A phone opens on the winners: no site bar, a short title, Reddit as an icon. */
-  body:has(.tally-stage) { padding-block: env(safe-area-inset-top) 0; }
-  body:has(.tally-stage) main > header { display: none; }
+  body[data-shared] { padding-block-start: env(safe-area-inset-top); }
+  body[data-shared] main > header { margin: 0; }
+
+  /* A thread on a phone: a short title, Reddit as an icon, the ask box at the very bottom. */
+  body:has(.tally-stage) { padding-block-end: 0; }
   body:has(.tally-stage) main > .status:empty { min-height: 0; margin: 0; padding: 0; }
   .shared-result:has(.tally-stage) { padding-block-start: 0.625rem; }
   .shared-heading:has(~ .tally-stage) { flex-wrap: nowrap; align-items: center; padding: 0; border: 0; }
   .shared-heading:has(~ .tally-stage) h1 { display: -webkit-box; overflow: hidden; font-size: 1.0625rem; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .shared-heading:has(~ .tally-stage) a { justify-content: center; inline-size: 44px; margin-inline-end: -0.75rem; font-size: 0; }
   .shared-heading:has(~ .tally-stage) a::after { content: ''; inline-size: 1.25rem; block-size: 1.25rem; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5'/%3E%3C/svg%3E") center / contain no-repeat; }
-  .tally-home { display: flex; align-items: center; min-block-size: 44px; margin-block: 0.25rem; font-size: 0.875rem; }
   .tally-once { border-block-end: 1px solid var(--hairline); }
   .tally-dock { border-radius: 0; }
 }
@@ -548,6 +548,7 @@ body[data-state="loading"] .status {
   font-size: 12px;
   color: var(--t1);
 }
+body[data-state="loading"][data-shared] .status { display: flex; align-items: center; justify-content: center; min-block-size: 15rem; margin-block: 0; text-transform: none; letter-spacing: normal; }
 body[data-state="loading"] .status::after {
   content: '';
   display: inline-block;

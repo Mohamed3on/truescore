@@ -1337,6 +1337,7 @@ function initResultPanel(featureId: string, resolvedUrl?: string) {
   preferredBy = undefined;
   result.hidden = false;
   document.body.dataset.state = 'scored';
+  delete document.body.dataset.shared;
   beginPlace(featureId);
   activePanel = null;
   answerEl.textContent = '';
@@ -1404,13 +1405,14 @@ async function consumeLookupStream(body: ReadableStream<Uint8Array>, t0: number,
     for await (const evt of readNdjson<LookupEvent | SharedLookupEvent>(body)) {
       if (!current()) return;
 
-      if (evt.type === 'shared-pending') {
-        if (status.textContent === 'Resolving link…') setStatus('Reading site…');
-      } else if (evt.type === 'item' || evt.type === 'list' || evt.type === 'thread') {
+      if (evt.type === 'shared-pending') continue;
+
+      if (evt.type === 'item' || evt.type === 'list' || evt.type === 'thread') {
         endPlace();
         result.hidden = true;
         sharedResult.hidden = false;
         document.body.dataset.state = 'shared';
+        document.body.dataset.shared = '';
         tallyPending = evt.type === 'thread';
         setStatus('');
         drawShared(evt);
@@ -1814,8 +1816,12 @@ const resetGoBtn = () => { goBtn.disabled = false; goBtn.textContent = 'Check li
 // index.html starts a shared ?url= link's lookup before this bundle has loaded;
 // the first submit of that same link adopts it rather than asking again. One the
 // network dropped is asked again the usual way.
-// SAFETY: index.html's inline script sets window.earlyLookup to just this shape, or not at all.
-let earlyLookup = (window as { earlyLookup?: { url: string; response: Promise<Response> } }).earlyLookup;
+declare global {
+  // Both set by index.html's inline script, earlyLookup only for a shared link.
+  interface Window { earlyLookup?: { url: string; response: Promise<Response> }; showLoading: (url: string) => void }
+}
+
+let { earlyLookup } = window;
 
 const lookupResponse = (url: string): Promise<Response> => {
   const early = earlyLookup?.url === url ? earlyLookup.response : undefined;
@@ -1848,10 +1854,9 @@ form.addEventListener('submit', async (e) => {
     document.title = DEFAULT_TITLE;
   }
 
-  document.body.dataset.state = 'loading';
+  window.showLoading(url);
   goBtn.disabled = true;
   goBtn.textContent = 'Checking…';
-  setStatus('Resolving link…');
 
   try {
     // A connection that drops mid-stream (Safari's "Load failed": it left the
@@ -1874,7 +1879,12 @@ form.addEventListener('submit', async (e) => {
   } catch (e) {
     if (!current()) return;
 
-    if (sharedResult.hidden) delete document.body.dataset.state;
+    // The link stays in the form to try again, with the reason right under it.
+    if (sharedResult.hidden) {
+      document.body.dataset.state = 'failed';
+      delete document.body.dataset.shared;
+    }
+
     setStatus(e instanceof Error ? e.message : String(e), true);
   } finally {
     if (current()) resetGoBtn();
@@ -1956,6 +1966,7 @@ function goHome() {
   lookupSeq++;
   resetGoBtn();
   delete document.body.dataset.state;
+  delete document.body.dataset.shared;
   result.hidden = true;
   sharedResult.hidden = true;
   sharedResult.replaceChildren();

@@ -12,6 +12,18 @@
      loaded; that link's first submit adopts it. Above the stylesheet, which
      would otherwise hold this script until it loads. -->
 <script>
+  // The loading screen for a link, told apart by its site before anything is fetched:
+  // only Google Maps uses the place layout.
+  window.showLoading = (url) => {
+    const site = /^https?:\/\/(?:www\.)?([^/?#:]+)/i.exec(url)?.[1].toLowerCase() ?? '';
+    const maps = !site || /(^|\.)(google\.[a-z.]+|goo\.gl)$/.test(site);
+    document.body.dataset.state = 'loading';
+    document.body.toggleAttribute('data-shared', !maps);
+    const status = document.getElementById('status');
+    if (!status) return;
+    status.textContent = maps ? 'Resolving link…' : /(^|\.)(reddit\.com|redd\.it)$/.test(site) ? 'Reading the Reddit thread…' : `Reading ${site}…`;
+    status.classList.remove('err');
+  };
   (() => {
     const url = new URLSearchParams(location.search).get('url')?.trim();
     if (url) window.earlyLookup = { url, response: fetch('/api/lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }) };
@@ -20,6 +32,7 @@
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
+<script>if (window.earlyLookup) showLoading(earlyLookup.url);</script>
 <main>
   <div class="session-banner" id="sessionBanner" hidden role="alert">
     <span>⚠️ Google Maps isn’t serving reviews right now. It usually recovers within a few minutes.</span>
@@ -171,6 +184,7 @@
 
   <section id="sharedResult" class="shared-result" aria-labelledby="sharedTitle" hidden></section>
   <div id="status" class="status" role="status"></div>
+<script>if (window.earlyLookup) showLoading(earlyLookup.url);</script>
 </main>
 
 <script type="module" src="./client.ts"></script>

@@ -270,9 +270,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   const onceList = node('ol', '', 'tally-list');
   once.append(countOnce, onceList);
   once.hidden = true;
-  const home = node('a', 'Check another link', 'tally-home');
-  home.href = '/';
-  root.append(bar, asked, editor, retry, stage, leadDetails, legend, list, once, home);
+  root.append(bar, asked, editor, retry, stage, leadDetails, legend, list, once);
 
   if (thread.comments.length) mountAsk(root, thread, url, byId, signal);
 
