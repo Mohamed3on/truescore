@@ -143,7 +143,22 @@ describe('countOf', () => {
     ]);
 
     expect(countOf(thread, { a: 'praise', b: 'praise', c: 'praise', d: 'complain', e: 'complain', f: 'complain', g: 'mixed' }))
-      .toEqual({ for: 1, against: 2, mixed: 2, upFor: 15, upAgainst: 10 });
+      .toEqual({ for: 1, against: 2, mixed: 2, upFor: 15, upAgainst: 10, weight: expect.any(Number) });
+  });
+
+  test('one huge comment weighs more than one, less than a crowd, and as much for as against', () => {
+    const weigh = (scores: number[], stance: 'praise' | 'complain' = 'praise') => {
+      const thread = threadWith(scores.map((score, i) => comment(`c${i}`, '', { score })));
+
+      return countOf(thread, Object.fromEntries(thread.comments.map((c) => [c.id, stance]))).weight;
+    };
+
+    expect(weigh([1000])).toBeGreaterThan(weigh([5]));
+    expect(weigh([1000])).toBeLessThan(weigh([1, 1, 1, 1]));
+    expect(weigh([1000], 'complain')).toBe(-weigh([1000]));
+    // Saying it over and over counts once.
+    const thread = threadWith([comment('a', '', { author: 'x', score: 2 }), comment('b', '', { author: 'x', score: 3 })]);
+    expect(countOf(thread, { a: 'praise', b: 'praise' }).weight).toBe(weigh([5]));
   });
 });
 
@@ -204,8 +219,8 @@ describe('tallyOption', () => {
     const t = await tallyOption(thread, 'Best headphones?', sony);
     expect(t).toMatchObject({ key: 'sony', name: 'Sony', reads: { a: 'praise', b: 'praise', c: 'complain' } });
     // x praised the XM5 and complained of Sony: mixed on Sony, for the XM5.
-    expect(t!.count).toEqual({ for: 1, against: 0, mixed: 1, upFor: 8, upAgainst: 1 });
-    expect(t!.titles).toEqual([{ key: 'sony/wh-1000xm5', name: 'WH-1000XM5', count: { for: 2, against: 0, mixed: 0, upFor: 8, upAgainst: 0 }, reads: { a: 'praise', b: 'praise' } }]);
+    expect(t!.count).toEqual({ for: 1, against: 0, mixed: 1, upFor: 8, upAgainst: 1, weight: expect.any(Number) });
+    expect(t!.titles).toEqual([{ key: 'sony/wh-1000xm5', name: 'WH-1000XM5', count: { for: 2, against: 0, mixed: 0, upFor: 8, upAgainst: 0, weight: expect.any(Number) }, reads: { a: 'praise', b: 'praise' } }]);
     const asked = requests.flatMap((r) => Object.values(r.questions).map((q) => q.instructions));
     expect(asked.find((q) => q.comment === 'this')?.replying_to).toBe('The XM5 are great');
     expect(asked.find((q) => q.comment === 'The XM5 are great')).not.toHaveProperty('replying_to');
@@ -334,8 +349,8 @@ describe('tallyThread', () => {
     await tallyThread(thread, (e) => events.push(e));
     expect(events.flatMap((e) => (e.type === 'listed' ? [e.option.name] : []))).toEqual(['Sony', 'Bose']);
     expect(Object.fromEntries(events.flatMap((e) => (e.type === 'option' ? [[e.option.key, e.option.count]] : [])))).toEqual({
-      sony: { for: 2, against: 0, mixed: 0, upFor: 2, upAgainst: 0 },
-      bose: { for: 1, against: 1, mixed: 0, upFor: 1, upAgainst: 1 },
+      sony: { for: 2, against: 0, mixed: 0, upFor: 2, upAgainst: 0, weight: expect.any(Number) },
+      bose: { for: 1, against: 1, mixed: 0, upFor: 1, upAgainst: 1, weight: 0 },
     });
     expect(events.filter((e) => e.type === 'why')).toEqual([{ type: 'why', key: 'sony', text: 'why sony' }, { type: 'why', key: 'bose', text: 'why bose' }]);
     expect(events.at(-1)).toEqual({ type: 'done' });

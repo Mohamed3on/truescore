@@ -22,8 +22,6 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<st
 }
 
 const ICONS = {
-  people: 'M8 8a2.75 2.75 0 1 0 0-5.5A2.75 2.75 0 0 0 8 8ZM2.75 13.5c.5-2.6 2.6-4 5.25-4s4.75 1.4 5.25 4',
-  upvotes: 'M8 2.5 13 8h-2.75v5.5h-4.5V8H3L8 2.5Z',
   send: 'M8 13V3M3.5 7.5 8 3l4.5 4.5',
 };
 

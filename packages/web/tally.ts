@@ -155,26 +155,35 @@ export const combine = (stances: Iterable<Stance | undefined>): Stance | undefin
 // each is its own person.
 const personOf = (c: ThreadComment) => (c.author === '[deleted]' ? `[deleted]:${c.id}` : c.author);
 
+// What a person's word adds: more the more it was upvoted, but by less each time, 2 at
+// ten upvotes and 4 at a thousand, so one huge comment can't outvote a crowd.
+const worthOf = (upvotes: number) => 1 + Math.log10(1 + Math.max(0, upvotes));
+
 export const countOf = (thread: Thread, reads: Record<string, Stance>): TallyCount => {
-  const people = new Map<string, Stance[]>();
-  const count: TallyCount = { for: 0, against: 0, mixed: 0, upFor: 0, upAgainst: 0 };
+  const people = new Map<string, { stance: Stance; score: number }[]>();
+  const count: TallyCount = { for: 0, against: 0, mixed: 0, upFor: 0, upAgainst: 0, weight: 0 };
 
   for (const c of thread.comments) {
     const s = reads[c.id];
 
     if (!s || s === 'off') continue;
-    people.set(personOf(c), [...(people.get(personOf(c)) ?? []), s]);
+    people.set(personOf(c), [...(people.get(personOf(c)) ?? []), { stance: s, score: c.score }]);
 
     if (s === 'praise') count.upFor += c.score;
     else if (s === 'complain') count.upAgainst += c.score;
   }
 
   for (const said of people.values()) {
-    const s = combine(said);
+    const s = combine(said.map(({ stance }) => stance));
+    const worth = worthOf(said.reduce((n, { stance, score }) => n + (stance === s ? score : 0), 0));
 
-    if (s === 'praise') count.for++;
-    else if (s === 'complain') count.against++;
-    else if (s) count.mixed++;
+    if (s === 'praise') {
+      count.for++;
+      count.weight += worth;
+    } else if (s === 'complain') {
+      count.against++;
+      count.weight -= worth;
+    } else if (s) count.mixed++;
   }
 
   return count;

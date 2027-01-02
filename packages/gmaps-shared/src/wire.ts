@@ -170,8 +170,9 @@ export type SearchEvent =
 // it (`listed`), then again once Jev has read every comment naming it. `reads`: what each
 // counted comment says of it, by comment id, the comments behind its count. A
 // count holds each commenter once (for, against, or `mixed` when they say both
-// or neither), and the upvotes of the comments for and against.
-export type TallyCount = { for: number; against: number; mixed: number; upFor: number; upAgainst: number };
+// or neither), and the upvotes of the comments for and against. `weight` is what
+// it's ranked by: each of them for less each against, more the more upvoted.
+export type TallyCount = { for: number; against: number; mixed: number; upFor: number; upAgainst: number; weight: number };
 
 // Fewer people than this speak of an Option and the drawer folds it into
 // "named once", with no reason written for it.

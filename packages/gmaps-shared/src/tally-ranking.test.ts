@@ -1,30 +1,23 @@
 import { expect, test } from 'bun:test';
 import { rankTally, tallyLeads } from './tally-ranking';
-import type { OptionTally, TitleTally } from './wire';
+import type { OptionTally, TallyCount } from './wire';
 
-const tally = (name: string, people: number, upvotes: number): TitleTally => ({
-  key: name.toLowerCase(), name, count: { for: people, against: 0, mixed: 0, upFor: upvotes, upAgainst: 0 }, reads: {},
+const option = (name: string, count: Partial<TallyCount>, titles: OptionTally['titles'] = []): OptionTally => ({
+  key: name.toLowerCase(), name, count: { for: 0, against: 0, mixed: 0, upFor: 0, upAgainst: 0, weight: 0, ...count }, reads: {}, titles,
 });
 
-const options: OptionTally[] = [
-  { ...tally('Acme', 6, 8), titles: [tally('Alpha', 4, 5), tally('Beta', 1, 3)] },
-  { ...tally('Cedar', 3, 21), titles: [] },
-];
+const cedar = option('Cedar', { for: 3, upFor: 21, weight: 6 });
+const acme = option('Acme', { for: 6, upFor: 8, weight: 8 }, [option('Beta', { for: 1, weight: 1 }), option('Alpha', { for: 4, weight: 5 }), option('Unsaid', {})]);
 
-test('people and upvotes can lead to different recommendations', () => {
-  expect(rankTally(options, 'people', 'makers').ranked.map(({ tally }) => tally.name)).toEqual(['Acme', 'Cedar']);
-  expect(rankTally(options, 'upvotes', 'makers').ranked.map(({ tally }) => tally.name)).toEqual(['Cedar', 'Acme']);
+test('options and the products under them rank by weight, one person\'s apart', () => {
+  const { ranked, once } = rankTally([cedar, option('Lone', { for: 1, weight: 9 }), acme]);
+  expect(ranked.map(({ tally }) => tally.name)).toEqual(['Acme', 'Cedar']);
+  expect(ranked[0]!.titles.map((t) => t.name)).toEqual(['Alpha', 'Beta']);
+  expect(once.map(({ tally }) => tally.name)).toEqual(['Lone']);
 });
 
-test('people and upvotes each have a first, and an option with more against it is neither', () => {
-  const leads = tallyLeads(options);
-  expect([leads.people?.name, leads.upvotes?.name]).toEqual(['Acme', 'Cedar']);
-  const disliked = { ...tally('Acme', 0, 0), count: { for: 0, against: 2, mixed: 0, upFor: 0, upAgainst: 9 } };
-  expect(tallyLeads([disliked])).toEqual({ people: undefined, upvotes: undefined });
-});
-
-test('products rank individually and an option without products stays visible', () => {
-  const { ranked, once } = rankTally(options, 'upvotes', 'products');
-  expect(ranked.map(({ tally, maker }) => [tally.name, maker])).toEqual([['Cedar', undefined], ['Alpha', 'Acme']]);
-  expect(once.map(({ tally }) => tally.name)).toEqual(['Beta']);
+test('the first and the most upvoted can differ, and one with more against it is neither', () => {
+  const leads = tallyLeads([cedar, acme]);
+  expect([leads.top?.name, leads.upvoted?.name]).toEqual(['Acme', 'Cedar']);
+  expect(tallyLeads([option('Dud', { against: 2, upAgainst: 9, weight: -3 })])).toEqual({ top: undefined, upvoted: undefined });
 });

@@ -7,7 +7,7 @@
 // the thread anything: answered from the same comments, citing the ones each
 // answer rests on, and kept for the thread's next visit. Under the drawer's head,
 // the question it tallies: the post's, or one of the user's own.
-import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, plainComment, QUOTE_CHARS, replaceChips, signedNet, speakersOf, STANCE_MARKS, syncNodes, tallyLeads, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
+import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, netUpvotes, plainComment, QUOTE_CHARS, replaceChips, speakersOf, STANCE_MARKS, syncNodes, tallyLeads, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
 import { loadQAs, saveQA } from '../shared/qa-history';
 import { askThread, requestTally, suggestQuestions, tallyReady } from '../shared/tally';
 import { expectMount } from '../shared/breakage';
@@ -21,17 +21,11 @@ const button = (className: string, text?: string) => {
   return b;
 };
 
-// `why`: a line on why people rate it as they do, once the server has written it;
-// `maker`: the Option a title stands in for, among products.
-type Row = { listed: ListedOption; tally?: OptionTally; why?: string; maker?: string };
+// `why`: a line on why people rate it as they do, once the server has written it.
+type Row = { listed: ListedOption; tally?: OptionTally; why?: string };
 
 // The shortcut, as the keyboard labels it.
 const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌥T' : 'Alt+T';
-
-type View = 'people' | 'upvotes';
-
-// Makers ranks the Options as listed; products ranks their titles on their own.
-type Level = 'makers' | 'products';
 
 const THREAD_PATH = /^\/r\/[^/]+\/comments\/([a-z0-9]+)/i;
 const onThread = () => THREAD_PATH.test(location.pathname);
@@ -56,12 +50,10 @@ let thread: Thread | null = null;
 let rows: Row[] = [];
 let phase: 'idle' | 'listing' | 'reading' | 'done' | 'error' = 'idle';
 let failure = '';
-let view: View = 'people';
-let level: Level = 'makers';
 let openKey: string | null = null;
 
-// The Options first by people and by upvotes, once every one is counted.
-let leads: Partial<Record<View, { key: string }>> = {};
+// The Option ranked first and the most upvoted, once every one is counted.
+let leads = tallyLeads<OptionTally>([]);
 let openTitle: string | null = null;
 let stop: (() => void) | null = null;
 
@@ -85,12 +77,9 @@ let stopAsk: (() => void) | null = null;
 
 // ---- figures ----
 
-const byStanding = (a: TallyCount, b: TallyCount) => compareTally(a, b, view);
-
 const figures = (c: TallyCount) => {
-  const [a, b] = tallySides(c, view);
   const box = el('span', 'ts-tally-fig');
-  box.append(el('span', 'ts-up', `▲${a}`), el('span', 'ts-down', `▼${b}`), el('span', 'ts-net', signedNet(a - b)));
+  box.append(el('span', 'ts-up', `▲${c.for}`), el('span', 'ts-down', `▼${c.against}`));
   box.title = `${c.for} for · ${c.against} against${c.mixed ? ` · ${c.mixed} mixed` : ''} (people) · ${c.upFor} upvotes for · ${c.upAgainst} against`;
 
   return box;
@@ -221,7 +210,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
   top: 0;
   z-index: 1;
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 4px 8px;
   padding: 12px 16px 10px;
@@ -236,12 +225,8 @@ const DRAWER_CSS = `:host { all: initial !important; }
   text-transform: uppercase;
   color: var(--ts-ink-3);
 }
-.ts-tally-view { display: inline-flex; justify-self: end; border: 1px solid var(--ts-line); border-radius: 6px; overflow: hidden; }
-.ts-tally-view[hidden] { display: none; }
 .ts-tq { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 6px; }
-.ts-tally-level { grid-row: 3; grid-column: 2; }
 .ts-tally button { font: inherit; color: inherit; }
-.ts-tally-seg,
 .ts-tally-close,
 .ts-tally-opt,
 .ts-tally-title,
@@ -255,13 +240,10 @@ const DRAWER_CSS = `:host { all: initial !important; }
   box-sizing: border-box;
   cursor: pointer;
 }
-.ts-tally-seg { padding: 2px 8px; font-size: 11px; color: var(--ts-ink-2); }
-.ts-tally-seg[aria-pressed='true'] { background: var(--ts-hover); color: var(--ts-accent); font-weight: 700; }
 .ts-tally-close { padding: 0 2px 2px 6px; font-size: 18px; line-height: 1; color: var(--ts-ink-3); }
 @media (hover: hover) and (pointer: fine) { .ts-tally-close:hover { color: var(--ts-ink); } }
 .ts-tally-keys { color: var(--ts-ink-3); font-size: 10px; }
 .ts-tally-status { grid-column: 1 / -1; color: var(--ts-ink-3); font-variant-numeric: tabular-nums; }
-.ts-tally-level:not([hidden]) ~ .ts-tally-status { grid-column: 1; }
 .ts-tally-error { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; color: var(--ts-bad); }
 .ts-tally-error:empty { display: none; }
 .ts-tally-retry { color: var(--ts-accent); text-decoration: underline; }
@@ -274,6 +256,7 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-tally-title,
 .ts-tally-receipt { display: flex; align-items: baseline; gap: 8px; width: 100%; }
 .ts-tally-opt { padding: 8px 16px; flex-wrap: wrap; }
+.ts-tally-opt > * { pointer-events: none; }
 .ts-tally-why { flex-basis: 100%; color: var(--ts-ink-2); font-size: 11.5px; line-height: 1.4; }
 .ts-tally-opt:disabled { cursor: default; }
 @media (hover: hover) and (pointer: fine) {
@@ -281,7 +264,6 @@ const DRAWER_CSS = `:host { all: initial !important; }
   .ts-tally-title:hover,
   .ts-tally-receipt:hover { background: var(--ts-hover); }
 }
-.ts-tally-seg:focus-visible,
 .ts-tally-close:focus-visible,
 .ts-tally-opt:focus-visible,
 .ts-tally-title:focus-visible,
@@ -293,11 +275,9 @@ const DRAWER_CSS = `:host { all: initial !important; }
 .ts-ask-send:focus-visible { outline: 2px solid var(--ts-accent); outline-offset: -2px; }
 .ts-tally-name { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
 .ts-tally-opt[aria-expanded='true'] .ts-tally-name { color: var(--ts-accent); }
-.ts-tally-maker { margin-left: 6px; font-weight: 400; color: var(--ts-ink-3); }
 .ts-tally-fig { display: inline-flex; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ts-up { color: var(--ts-good); }
 .ts-down { color: var(--ts-bad); }
-.ts-net { min-width: 3em; text-align: right; font-weight: 700; }
 .ts-tally-pending { color: var(--ts-ink-3); font-style: italic; }
 
 .ts-tally-detail { padding: 0 16px 10px; }
@@ -401,29 +381,6 @@ drawer.hidden = true;
 const status = el('div', 'ts-tally-status');
 
 status.setAttribute('aria-live', 'polite');
-
-// A segmented switch over `values`; render() presses the one in force.
-const segments = <T extends string>(values: T[], pick: (v: T) => void) => {
-  const box = el('div', 'ts-tally-view');
-
-  for (const v of values) {
-    const b = button('ts-tally-seg', v);
-    b.dataset.value = v;
-    b.addEventListener('click', () => { pick(v); render(); });
-    box.append(b);
-  }
-
-  return box;
-};
-
-const press = (box: HTMLElement, value: string) => {
-  for (const b of box.querySelectorAll<HTMLElement>('button')) b.setAttribute('aria-pressed', String(b.dataset.value === value));
-};
-
-const viewSwitch = segments<View>(['people', 'upvotes'], (v) => { view = v; });
-const levelSwitch = segments<Level>(['makers', 'products'], (v) => { level = v; });
-
-levelSwitch.classList.add('ts-tally-level');
 
 const list = el('ol', 'ts-tally-list');
 const once = el('details', 'ts-tally-once');
@@ -560,13 +517,14 @@ questionInput.addEventListener('input', (e) => {
   keys.title = `${KEY} opens and closes the tally, Esc closes it`;
   head.append(el('span', 'ts-tally-label', 'Tally'), keys);
   const top = el('div', 'ts-tally-top');
-  top.append(head, viewSwitch, close, questionForm, levelSwitch, status, failBox);
+  top.append(head, close, questionForm, status, failBox);
   drawer.append(top, list, once, chatLog, askForm);
   shadow.append(el('style', '', DRAWER_CSS), drawer);
 }
 
-// Each row with what it was drawn from: one redrawn while it's pressed loses the click.
-const rowEls = new Map<string, { li: HTMLElement; state: string }>();
+// Each row with what it was drawn from. Its button outlives a redraw, and takes every
+// press itself (.ts-tally-opt > *): one replaced while it's pressed loses the click.
+const rowEls = new Map<string, { li: HTMLElement; head: HTMLButtonElement; state: string }>();
 
 const titleRow = (t: TitleTally) => {
   const b = button('ts-tally-title');
@@ -582,35 +540,40 @@ const titleRow = (t: TitleTally) => {
 const rowEl = (row: Row) => {
   const { listed, tally } = row;
   const isOpen = openKey === listed.key && !!tally;
-  const firsts = tally ? (['people', 'upvotes'] as const).filter((by) => leads[by]?.key === tally.key) : [];
-  const state = JSON.stringify([isOpen, isOpen && openTitle, view, firsts, row.why, row.maker, tally?.count]);
+  const isTop = !!tally && tally === leads.top;
+  const badge = [isTop && 'Top pick', tally && tally === leads.upvoted && `Most upvotes: ${netUpvotes(tally.count)}`].filter(Boolean).join(' · ');
+  const state = JSON.stringify([isOpen, isOpen && openTitle, badge, row.why, tally?.count]);
   const before = rowEls.get(listed.key);
 
   if (before?.state === state) return before.li;
   const li = before?.li ?? el('li', 'ts-tally-row');
-  rowEls.set(listed.key, { li, state });
-  li.classList.toggle('ts-tally-lead', firsts.length > 0);
-  const head = button('ts-tally-opt');
+  li.classList.toggle('ts-tally-lead', isTop);
+  const head = before?.head ?? button('ts-tally-opt');
+  rowEls.set(listed.key, { li, head, state });
+
+  if (!before) {
+    head.addEventListener('click', () => {
+      openKey = openKey === listed.key ? null : listed.key;
+      openTitle = null;
+      render();
+    });
+  }
+
   head.setAttribute('aria-expanded', String(isOpen));
   const name = el('span', 'ts-tally-name', listed.name);
 
-  if (firsts.length) name.prepend(el('span', 'ts-tally-badge', `Most ${firsts.join(' and ')}`));
-
-  if (row.maker && !listed.name.toLowerCase().includes(row.maker.toLowerCase())) name.append(el('span', 'ts-tally-maker', row.maker));
-  head.append(name, tally ? figures(tally.count) : el('span', 'ts-tally-pending', 'reading…'));
+  if (badge) name.prepend(el('span', 'ts-tally-badge', badge));
+  const figure = tally && figures(tally.count);
+  head.title = figure?.title ?? '';
+  head.replaceChildren(name, figure ?? el('span', 'ts-tally-pending', 'reading…'));
 
   if (row.why) head.append(el('span', 'ts-tally-why', row.why));
   head.disabled = !tally;
-  head.addEventListener('click', () => {
-    openKey = isOpen ? null : listed.key;
-    openTitle = null;
-    render();
-  });
-  li.replaceChildren(head);
+  syncNodes(li, [head]);
 
   if (isOpen) {
     const detail = el('div', 'ts-tally-detail');
-    const counted = tally.titles.filter((t) => speakersOf(t.count) > 0).sort((a, b) => byStanding(a.count, b.count));
+    const counted = tally.titles.filter((t) => speakersOf(t.count) > 0).sort((a, b) => compareTally(a.count, b.count));
 
     if (counted.length) {
       const titles = el('ul', 'ts-tally-titles');
@@ -629,14 +592,6 @@ const rowEl = (row: Row) => {
 // An Option the model listed but no counted comment turns out to speak of isn't shown.
 const shown = () => rows.filter((r) => !r.tally || speakersOf(r.tally.count) > 0);
 
-// Products: each Option's titles in its place, ranked on their own; an Option
-// with none spoken of stands as it is.
-const products = (r: Row): Row[] => {
-  const titles = r.tally?.titles.filter((t) => speakersOf(t.count) > 0) ?? [];
-
-  return titles.length ? titles.map((t) => ({ listed: { key: t.key, name: t.name, titles: [] }, tally: { ...t, titles: [] }, maker: r.listed.name })) : [r];
-};
-
 const statusText = () => {
   const read = thread?.comments.filter(countsInTally).length ?? 0;
   const counted = rows.filter((r) => r.tally).length;
@@ -652,9 +607,6 @@ const statusText = () => {
 };
 
 function render() {
-  press(viewSwitch, view);
-  press(levelSwitch, level);
-  levelSwitch.hidden = !rows.some((r) => r.listed.titles.length);
   status.textContent = statusText();
   failBox.replaceChildren();
 
@@ -664,11 +616,11 @@ function render() {
     failBox.append(el('span', '', failure), retry);
   }
 
-  const visible = level === 'products' && !levelSwitch.hidden ? shown().flatMap(products) : shown();
-  const counted = visible.filter((r) => r.tally && speakersOf(r.tally.count) >= MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
+  const visible = shown();
+  const counted = visible.filter((r) => r.tally && speakersOf(r.tally.count) >= MIN_TALLY_PEOPLE).sort((a, b) => compareTally(a.tally!.count, b.tally!.count));
   const pending = visible.filter((r) => !r.tally);
-  leads = pending.length ? {} : tallyLeads(counted.map((r) => r.tally!));
-  const folded = visible.filter((r) => r.tally && speakersOf(r.tally.count) < MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
+  leads = tallyLeads(pending.length ? [] : counted.map((r) => r.tally!));
+  const folded = visible.filter((r) => r.tally && speakersOf(r.tally.count) < MIN_TALLY_PEOPLE).sort((a, b) => compareTally(a.tally!.count, b.tally!.count));
   replaceChips(list, [...counted, ...pending].map((r) => ({ key: r.listed.key, el: rowEl(r) })));
   syncNodes(onceList, folded.map(rowEl));
   onceLabel.textContent = `Named by one person · ${folded.length}`;
