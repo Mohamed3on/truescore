@@ -525,12 +525,15 @@ async function reasonsOf(thread: Thread, question: string, options: ThreadOption
   const k = `${thread.id}:${provider ?? ''}:${Bun.hash(JSON.stringify([REASONING, question, things, options, thread.comments.map((c) => c.body).sort()])).toString(36)}`;
   const hit = getReasons.get(k);
   // SAFETY: a row holds only what explainOptions returned: a line per key.
-  const kept = hit && JSON.parse(hit.v) as Record<string, string>;
+  const kept = hit ? JSON.parse(hit.v) as Record<string, string> : {};
 
-  // Written again when a comment that counts by now gives one more Option its second person.
-  if (kept && groups.every((g) => g.key in kept)) return Object.entries(kept).forEach(([key, text]) => write({ type: 'why', key, text }));
+  for (const [key, text] of Object.entries(kept)) write({ type: 'why', key, text });
+  // A comment that counts by now can give one more Option its second person.
+  const unwritten = groups.filter((g) => !(g.key in kept));
 
-  const calls = partsOf(groups, REASONS_EACH, groups.length).map((part) => {
+  if (!unwritten.length) return;
+
+  const calls = partsOf(unwritten, REASONS_EACH, unwritten.length).map((part) => {
     const index = new Map<ThreadComment, number>();
     const asks = part.map(({ key, option, named }) => ({ key, option, comments: named.map((c) => index.get(c) ?? index.set(c, index.size).get(c)!) }));
 
@@ -541,7 +544,7 @@ async function reasonsOf(thread: Thread, question: string, options: ThreadOption
     const reasons = await Promise.all(calls.map(({ comments, asks }) =>
       explainOptions(question, comments, asks, (key, text) => { if (text.trim()) write({ type: 'why', key, text: text.trim() }); }, provider, reasoningEffort)));
 
-    putReasons.run(k, JSON.stringify(Object.assign({}, ...reasons)), Date.now());
+    putReasons.run(k, JSON.stringify(Object.assign({}, kept, ...reasons)), Date.now());
   } catch (e) {
     console.warn('[tally] reasons failed:', e instanceof Error ? e.message : e);
   }

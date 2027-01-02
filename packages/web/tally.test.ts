@@ -394,6 +394,28 @@ describe('tallyThread', () => {
     expect(calls).toHaveLength(3);
   });
 
+  test('a comment that counts by now has only the Option it gives a second person explained', async () => {
+    const explained: string[][] = [];
+    setModel(fakeModel((fields) => {
+      if (fields.includes('options')) return JSON.stringify({ options: ['Sony', 'Bose'].map((name) => ({ name, aliases: [], titles: [] })) });
+
+      if (!fields.includes('question')) explained.push(fields);
+
+      return JSON.stringify(Object.fromEntries(fields.map((key) => [key, `${key} line`])));
+    }));
+
+    const comments = [comment('a', 'Sony is great'), comment('b', 'Sony is the best'), comment('c', 'Bose is great')];
+    const thread = threadWith([...comments, comment('d', 'Bose, great', { score: 0 })]);
+    const grown = { ...thread, comments: [...comments, comment('d', 'Bose, great', { score: 1 })] };
+    await tallyThread(thread, () => {});
+    const whys: string[] = [];
+    await tallyThread(grown, (e) => { if (e.type === 'why') whys.push(e.key); });
+    expect(explained).toEqual([['sony'], ['bose']]);
+    expect(whys).toEqual(['sony', 'bose']);
+    await tallyThread(grown, () => {});
+    expect(explained).toHaveLength(2);
+  });
+
   test('a thread that has grown keeps its question, so only its new comments are read', async () => {
     const calls: string[] = [];
     setModel(noting(calls));
