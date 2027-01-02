@@ -1,9 +1,11 @@
-import { countsInTally, rankTally, signedNet, streamNdjson, tallySides, type OptionTally, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
+import { countsInTally, plainComment, QUOTE_CHARS, rankTally, speakersOf, STANCE_MARKS, streamNdjson, tallyLead, tallySides, type OptionTally, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
 import { z } from 'zod';
 import { counted, numberLabel, resultButton, resultNode as node } from './shared-dom';
 import { renderMarkdown } from './markdown';
 
 const historySchema = z.array(z.object({ question: z.string(), answer: z.string().optional() })).catch([]);
+
+const signedLabel = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${numberLabel(Math.abs(value))}`;
 
 function threadHistory(key: string) {
   let turns: ThreadTurn[] = [];
@@ -25,7 +27,8 @@ function threadHistory(key: string) {
 
 function segments<T extends string>(label: string, choices: [T, string][], select: (value: T) => void) {
   const group = node('fieldset', '', 'tally-segments');
-  group.append(node('legend', label));
+  const options = node('div', '', 'tally-segment-options');
+  group.append(node('legend', label, 'visually-hidden'), options);
 
   for (const [value, text] of choices) {
     const row = node('label');
@@ -36,7 +39,7 @@ function segments<T extends string>(label: string, choices: [T, string][], selec
     radio.checked = value === choices[0]?.[0];
     radio.addEventListener('change', () => select(value));
     row.append(radio, node('span', text));
-    group.append(row);
+    options.append(row);
   }
 
   return group;
@@ -96,24 +99,22 @@ function renderAnswer(box: HTMLElement, answer: string, byId: ReadonlyMap<string
 }
 
 function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: ReadonlyMap<string, Thread['comments'][number]>, signal: AbortSignal) {
-  const section = node('section', '', 'shared-section');
-  section.id = 'thread-ask';
-  const form = node('form', '', 'shared-form');
+  const section = node('section', '', 'tally-answers');
+  const form = node('form', '', 'shared-form tally-ask');
   const input = node('input');
-  input.id = 'thread-ask-input';
-  input.placeholder = 'What would you like to know?';
+  input.placeholder = 'Ask the thread…';
+  input.setAttribute('aria-label', 'Ask a question about this thread');
+  input.enterKeyHint = 'send';
   input.maxLength = 3000;
   input.required = true;
-  const label = node('label', 'Ask the thread');
-  label.htmlFor = input.id;
   const send = resultButton('Ask', 'submit');
   const log = node('div', '', 'tally-chat');
   const status = node('p', '', 'shared-meta');
   status.setAttribute('role', 'status');
   const history = threadHistory(`truescore:thread:${thread.id}:answers`);
   form.append(input, send);
-  section.append(label, log, form, status);
-  root.append(section);
+  section.append(log, status);
+  root.append(section, form);
 
   const turn = (question: string, answer = '') => {
     const article = node('article');
@@ -135,6 +136,10 @@ function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: Readonly
     input.value = '';
     status.textContent = 'Reading the thread…';
     const box = turn(question);
+    box.parentElement?.scrollIntoView({ block: 'start' });
+
+    // A phone's keyboard would cover the answer.
+    if (matchMedia('(pointer: coarse)').matches) input.blur();
     let answer = '';
 
     try {
@@ -164,8 +169,6 @@ function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: Readonly
       send.disabled = false;
     }
   });
-
-  return input;
 }
 
 export function mountTally(root: HTMLElement, thread: Thread, url: string, signal: AbortSignal) {
@@ -173,21 +176,21 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   const byId = new Map(thread.comments.map((comment) => [comment.id, comment]));
   const options = new Map<string, OptionTally>();
   const reasons = new Map<string, string>();
+  const pending = new Map<string, string>();
   const open = new Set<string>();
   let view: TallyView = 'people';
   let level: TallyLevel = 'makers';
   let defaultQuestion = thread.title;
   let activeQuestion = '';
   let running = true;
-  let announced = 0;
   let hasProducts = false;
   let drawFrame: number | undefined;
   const header = node('div', '', 'tally-header');
-  const status = node('p', 'Reading Reddit comments…', 'shared-meta tally-status');
+  const status = node('p', `Reading ${counted(eligible, 'comment')}…`, 'shared-meta tally-status');
   status.setAttribute('role', 'status');
   const retry = resultButton('Try again');
   retry.hidden = true;
-  const question = node('h2');
+  const question = node('span', '', 'tally-question');
   const controls = node('div', '', 'tally-controls');
   const list = node('ol', '', 'tally-list');
   const once = node('details', '', 'shared-disclosure tally-once');
@@ -197,7 +200,8 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   once.hidden = true;
 
   const editor = node('details', '', 'shared-disclosure tally-editor');
-  const edit = node('summary', 'Change tally question');
+  const edit = node('summary');
+  edit.append(question, ' ', node('span', 'Change question', 'tally-change'));
   const form = node('form', '', 'shared-form');
   const input = node('input');
   input.setAttribute('aria-label', 'Question to tally');
@@ -218,66 +222,84 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
   const submit = resultButton('Tally', 'submit');
   const suggestions = node('div', '', 'tally-suggestions');
   const suggest = resultButton('Suggest questions');
-  const reset = resultButton('Use post question');
+  const reset = resultButton('Use the original question');
+  reset.hidden = true;
   form.append(input, recent, submit);
   editor.append(edit, form, suggest, reset, suggestions);
   const people = segments<TallyView>('Rank by', [['people', 'People'], ['upvotes', 'Upvotes']], (value) => { view = value; redraw(); });
   const products = segments<TallyLevel>('Show', [['makers', 'Makers'], ['products', 'Products']], (value) => { level = value; redraw(); });
   products.hidden = true;
   controls.append(people, products);
-  header.append(question, node('p', `${counted(eligible, 'eligible comment')} · Reddit Tally`, 'shared-meta'), editor, controls);
-  root.append(header, status, retry, list, once);
+  header.append(editor, status, retry, controls);
+  root.append(header, list, once);
 
-  if (thread.comments.length) {
-    const jump = node('a', 'Ask the thread', 'shared-action-link');
-    jump.href = '#thread-ask';
-    controls.prepend(jump);
-    const askInput = mountAsk(root, thread, url, byId, signal);
-    jump.addEventListener('click', (event) => {
-      event.preventDefault();
-      askInput.focus();
-    });
-  }
+  if (thread.comments.length) mountAsk(root, thread, url, byId, signal);
 
-  const figures = (row: TitleTally) => {
-    const [forCount, againstCount] = tallySides(row.count, view);
+  const figures = ({ count }: TitleTally) => {
+    const [forCount, againstCount] = tallySides(count, view);
     const line = node('span', '', 'tally-figures');
-    line.append(
-      node('span', `${numberLabel(forCount)} for`, 'tally-for'),
-      node('span', `${numberLabel(againstCount)} against`, 'tally-against'),
-      node('span', `${signedNet(forCount - againstCount)} net`, 'tally-net'),
-    );
 
-    if (view === 'people' && row.count.mixed) line.append(node('span', `${numberLabel(row.count.mixed)} mixed`));
+    const figure = (value: string, label: string) => {
+      const metric = node('span');
+      metric.append(node('strong', value), `\u00a0${label}`);
+      line.append(metric);
+    };
+
+    if (forCount) figure(numberLabel(forCount), 'for');
+
+    if (againstCount) figure(numberLabel(againstCount), 'against');
+
+    if (view === 'people' && count.mixed) figure(numberLabel(count.mixed), 'mixed');
+
+    // The ranking not in force, so a row shows whether people and upvotes agree.
+    if (view === 'people') figure(signedLabel(count.upFor - count.upAgainst), 'upvotes');
+    else figure(signedLabel(count.for - count.against), 'people');
 
     return line;
   };
 
+  const netFigure = ({ count }: TitleTally) => {
+    const [forCount, againstCount] = tallySides(count, view);
+    const net = forCount - againstCount;
+    const figure = node('strong', signedLabel(net), `tally-net${net > 0 ? ' tally-praise' : net < 0 ? ' tally-complain' : ''}`);
+    figure.append(node('span', ' net', 'visually-hidden'));
+
+    return figure;
+  };
+
   const receipts = (row: TitleTally) => {
     const comments = node('ul', '', 'tally-receipts');
-    const votes = node('p', `${row.count.for} people for · ${row.count.against} against · ${row.count.mixed} mixed. ${row.count.upFor} upvotes for · ${row.count.upAgainst} against.`, 'shared-meta');
 
     const entries = Object.entries(row.reads).flatMap(([id, stance]) => {
       const comment = byId.get(id);
 
       return comment ? [{ comment, stance }] : [];
-    }).sort((a, b) => b.comment.score - a.comment.score);
+    }).sort((a, b) => Number(a.stance === 'mixed') - Number(b.stance === 'mixed') || b.comment.score - a.comment.score);
 
     for (const { comment, stance } of entries) {
       const item = node('li');
       const side = { praise: 'For', complain: 'Against', mixed: 'Mixed', off: 'Off topic' }[stance];
-      item.append(
-        node('span', side, `tally-stance tally-${stance}`),
-        commentLink(url, comment.id, `u/${comment.author} · ${counted(comment.score, 'point')}`),
-        node('p', comment.body),
-      );
+      const link = commentLink(url, comment.id, '');
+      link.append(node('span', `${STANCE_MARKS[stance].text} ${side}`, `tally-stance tally-${stance}`), `${counted(comment.score, 'point')} · u/${comment.author}`);
+      const text = plainComment(comment.body);
+      const quote = node('div', text, 'tally-quote');
+      item.append(link, quote);
+
+      if (text.length > QUOTE_CHARS) {
+        quote.textContent = `${text.slice(0, QUOTE_CHARS)}…`;
+        const more = node('button', 'Show all', 'tally-more');
+        more.type = 'button';
+        more.addEventListener('click', () => {
+          renderMarkdown(quote, comment.body);
+          more.remove();
+        });
+        item.append(more);
+      }
+
       comments.append(item);
     }
 
-    const wrap = node('div', '', 'tally-evidence');
-    wrap.append(votes, comments);
-
-    return wrap;
+    return comments;
   };
 
   function redraw() {
@@ -285,30 +307,37 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     const rows = rankTally([...options.values()], view, level);
     products.hidden = !hasProducts;
 
-    const buildRow = ({ tally, titles, maker }: typeof rows.ranked[number]) => {
+    const lead = tallyLead(rows.ranked.map(({ tally }) => tally));
+
+    const buildRow = ({ tally, titles, maker }: typeof rows.ranked[number], within = maker): HTMLLIElement => {
       const item = node('li');
       const disclosure = node('details', '', 'tally-row');
-      const key = maker ? `${maker}/${tally.key}` : tally.key;
+      const key = within ? `${within}/${tally.key}` : tally.key;
       disclosure.dataset.tallyKey = key;
       disclosure.open = open.has(key);
       const summary = node('summary');
       const label = node('span', tally.name, 'tally-name');
 
       if (maker && !tally.name.toLowerCase().includes(maker.toLowerCase())) label.append(node('small', maker));
-      summary.append(label, figures(tally));
+
+      if (tally === lead) {
+        item.className = 'tally-lead';
+        summary.append(node('span', 'First by people and upvotes', 'tally-badge'));
+      }
+
+      summary.append(label, netFigure(tally), figures(tally));
       const evidence = node('div', '', 'tally-row-details');
 
       const drawEvidence = () => {
         if (evidence.children.length) return;
-        evidence.append(receipts(tally));
 
-        for (const title of titles) {
-          const child = node('details', '', 'shared-disclosure tally-product');
-          const summary = node('summary');
-          summary.append(node('span', title.name), figures(title));
-          child.append(summary, receipts(title));
-          evidence.append(child);
+        if (titles.length) {
+          const products = node('ol', '', 'tally-list');
+          products.append(...titles.map((title) => buildRow({ tally: title, titles: [] }, tally.name)));
+          evidence.append(products);
         }
+
+        evidence.append(receipts(tally));
       };
 
       if (open.has(key)) drawEvidence();
@@ -329,8 +358,15 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
       return item;
     };
 
-    list.replaceChildren(...rows.ranked.map(buildRow));
-    onceList.replaceChildren(...rows.once.map(buildRow));
+    const waiting = [...pending.values()].map((name) => {
+      const item = node('li', '', 'tally-pending');
+      item.append(node('span', name, 'tally-name'), node('span', 'reading…'));
+
+      return item;
+    });
+
+    list.replaceChildren(...rows.ranked.map((row) => buildRow(row)), ...waiting);
+    onceList.replaceChildren(...rows.once.map((row) => buildRow(row)));
     once.hidden = !rows.once.length;
     countOnce.textContent = `Named by one person · ${numberLabel(rows.once.length)}`;
 
@@ -353,8 +389,16 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     running = false;
     submit.disabled = false;
     reset.disabled = false;
+    reset.hidden = !activeQuestion;
+    pending.clear();
+    redraw();
     status.textContent = message;
     retry.hidden = !failed;
+  };
+
+  const showProgress = () => {
+    const listed = options.size + pending.size;
+    status.textContent = pending.size ? `Reading ${counted(eligible, 'comment')} · ${options.size} of ${counted(listed, 'option')} counted…` : 'Summing up why each is rated as it is…';
   };
 
   const onEvent = (event: TallyEvent) => {
@@ -367,14 +411,16 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
         if (document.activeElement !== input) input.value = event.question;
         break;
       case 'listed':
-        announced++;
+        pending.set(event.option.key, event.option.name);
         hasProducts ||= event.option.titles.length > 0;
-        products.hidden = !hasProducts;
-        status.textContent = `Reading ${counted(announced, 'option')}…`;
+        showProgress();
+        scheduleDraw();
         break;
       case 'option':
+        pending.delete(event.option.key);
         options.set(event.option.key, event.option);
         hasProducts ||= event.option.titles.length > 0;
+        showProgress();
         scheduleDraw();
         break;
       case 'why':
@@ -382,7 +428,7 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
         scheduleDraw();
         break;
       case 'done':
-        finish(options.size ? '' : 'No options to rank in the comments Reddit loaded.');
+        finish(options.size ? `${counted([...options.values()].filter((option) => speakersOf(option.count)).length, 'option')} · ${counted(eligible, 'comment')}` : 'No options to rank in the comments Reddit loaded.');
         break;
       case 'error':
         finish(event.error, true);
@@ -397,12 +443,17 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
     submit.disabled = true;
     reset.disabled = true;
     activeQuestion = value;
-    announced = 0;
+    question.textContent = value || (defaultQuestion === thread.title ? '' : defaultQuestion);
+    editor.open = false;
+
+    for (const button of suggestions.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.textContent === value));
+
+    pending.clear();
     options.clear();
     reasons.clear();
     open.clear();
     redraw();
-    status.textContent = 'Reading Reddit comments…';
+    status.textContent = `Reading ${counted(eligible, 'comment')}…`;
 
     if (value) {
       questions.save({ question: value });

@@ -72,5 +72,9 @@ export const threadFromListing = ([post, comments]: [Listing<Post>, Listing<Thin
   return { ...thread, comments: out };
 };
 
+// A comment's text without its markdown, on one line, and how much of it a receipt quotes.
+export const plainComment = (md: string) => md.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_>#`~]+/g, '').replace(/\s+/g, ' ').trim();
+export const QUOTE_CHARS = 220;
+
 // Whether a comment counts toward a Tally: not a bot's, and not voted to 0 or below.
 export const countsInTally = (c: ThreadComment): boolean => !c.bot && c.score >= 1;

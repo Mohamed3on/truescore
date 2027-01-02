@@ -7,7 +7,7 @@
 // the thread anything: answered from the same comments, citing the ones each
 // answer rests on, and kept for the thread's next visit. Under the drawer's head,
 // the question it tallies: the post's, or one of the user's own.
-import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, replaceChips, signedNet, speakersOf, STANCE_MARKS, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
+import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, plainComment, QUOTE_CHARS, replaceChips, signedNet, speakersOf, STANCE_MARKS, tallyLead, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
 import { loadQAs, saveQA } from '../shared/qa-history';
 import { askThread, requestTally, suggestQuestions, tallyReady } from '../shared/tally';
 import { expectMount } from '../shared/breakage';
@@ -60,7 +60,7 @@ let view: View = 'people';
 let level: Level = 'makers';
 let openKey: string | null = null;
 
-// The Option first by people and by upvotes alike, if one is.
+// The Option first by people and by upvotes alike, if one is (tallyLead).
 let leadKey: string | null = null;
 let openTitle: string | null = null;
 let stop: (() => void) | null = null;
@@ -85,7 +85,7 @@ let stopAsk: (() => void) | null = null;
 
 // ---- figures ----
 
-const byStanding = (a: TallyCount, b: TallyCount, sortBy = view) => compareTally(a, b, sortBy);
+const byStanding = (a: TallyCount, b: TallyCount) => compareTally(a, b, view);
 
 const figures = (c: TallyCount) => {
   const [a, b] = tallySides(c, view);
@@ -136,9 +136,6 @@ const goTo = (id: string) => {
   window.open(`${location.origin}/r/${sub}/comments/${post}/_/${id}/`, '_blank', 'noopener');
 };
 
-const plain = (md: string) => md.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_>#`~]+/g, '').replace(/\s+/g, ' ').trim();
-const QUOTE_CHARS = 220;
-
 const receipts = (reads: Record<string, Stance>, subject: string) => {
   const byId = new Map(thread!.comments.map((c) => [c.id, c]));
   const rank = (s: Stance) => (s === 'mixed' ? 1 : 0);
@@ -152,7 +149,7 @@ const receipts = (reads: Record<string, Stance>, subject: string) => {
     const c = byId.get(id)!, s = reads[id]!;
     const b = button('ts-tally-receipt');
     b.title = `${STANCE_MARKS[s].label(subject)} · open the comment`;
-    const text = plain(c.body);
+    const text = plainComment(c.body);
     b.append(el('span', `ts-tally-mark ts-${s}`, STANCE_MARKS[s].text), el('span', 'ts-pts', c.score),
       el('span', 'ts-quote', text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS)}…` : text));
     b.addEventListener('click', () => goTo(id));
@@ -655,9 +652,7 @@ function render() {
   const visible = level === 'products' && !levelSwitch.hidden ? shown().flatMap(products) : shown();
   const counted = visible.filter((r) => r.tally && speakersOf(r.tally.count) >= MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
   const pending = visible.filter((r) => !r.tally);
-  const firstBy = (v: View) => counted.toSorted((a, b) => byStanding(a.tally!.count, b.tally!.count, v))[0]?.listed.key ?? null;
-  const lead = firstBy('people');
-  leadKey = lead === firstBy('upvotes') ? lead : null;
+  leadKey = tallyLead(counted.map((r) => r.tally!))?.key ?? null;
   const folded = visible.filter((r) => r.tally && speakersOf(r.tally.count) < MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
   replaceChips(list, [...counted, ...pending].map((r) => ({ key: r.listed.key, el: rowEl(r) })));
   onceList.replaceChildren(...folded.map(rowEl));
@@ -712,7 +707,7 @@ const paintAnswer = (box: HTMLElement, text: string) => {
 
   for (const b of box.querySelectorAll<HTMLButtonElement>('.ts-cite')) {
     const c = byId.get(b.dataset.id!)!;
-    const quote = plain(c.body);
+    const quote = plainComment(c.body);
     b.title = `u/${c.author} · ${c.score} points — ${quote.length > QUOTE_CHARS ? `${quote.slice(0, QUOTE_CHARS)}…` : quote}`;
     b.addEventListener('click', () => goTo(c.id));
   }
