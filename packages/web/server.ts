@@ -49,7 +49,7 @@ import { PROXY_URL } from './browser';
 import { mapsCredsStatus, mapsSessionHealthy, onThrottledScrape, startMintTimer, renewSession } from './maps-creds';
 import { scorePlace, fetchAllForSearch, type ScoreResult } from './gmaps';
 import { createUIMessageStream, createUIMessageStreamResponse, isStaticToolUIPart } from 'ai';
-import { ask, askThread, parseProvider, parseReasoningEffort } from './llm';
+import { ask, parseProvider, parseReasoningEffort } from './llm';
 import { cachedSubject, checkedSummary, summaryWithReceipts } from './checked-summary';
 import { fetchPreviewBundle, histogramTotal, overallPctFromHistogram, type PreviewBundle } from './histogram';
 import { harvestTokens, harvestQuick, scoreHighlight, type Harvest } from './highlights';
@@ -71,7 +71,7 @@ import { rename } from 'node:fs/promises';
 import { authorize, preflight, register, resourceMetadata, serverMetadata, token } from './mcp/oauth';
 import { errStatus, NoReviews, resolveSubject } from './summary-subject';
 import { answersFor, hasReceipts, jevAvailable, quotingReviews, stanceOfReviews, stancesFor, supportFor } from './jev';
-import { questionsOf, SENT_CHAT, SENT_QUESTION, SENT_THREAD, STRINGS, tallyThread } from './tally';
+import { answerOf, questionsOf, SENT_CHAT, SENT_QUESTION, SENT_THREAD, STRINGS, tallyThread } from './tally';
 
 const json = (v: any, status = 200) =>
   new Response(JSON.stringify(v), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -1281,7 +1281,7 @@ Bun.serve({
           const options = { provider: parseProvider(body.provider), reasoningEffort: parseReasoningEffort(body.reasoningEffort), abortSignal: req.signal };
 
           return ndjsonStream<ThreadAskEvent>(async (write) => {
-            await askThread(thread, chat, (text) => write({ type: 'text', text }), options);
+            await answerOf(thread, chat, (text) => write({ type: 'text', text }), options);
             write({ type: 'done' });
           }, { 'Access-Control-Allow-Origin': '*' });
         } catch (e) {

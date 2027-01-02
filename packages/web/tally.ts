@@ -1,8 +1,8 @@
-import { countsInTally, MIN_TALLY_PEOPLE, stripAccents, type ListedOption, type LlmOverrides, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type ThreadComment, type ThreadTurn } from '@truescore/gmaps-shared';
+import { countsInTally, MIN_TALLY_PEOPLE, normalizeQuestion, stripAccents, type ListedOption, type LlmOverrides, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type ThreadComment, type ThreadTurn } from '@truescore/gmaps-shared';
 import { z } from 'zod';
 import { db } from './db';
 import { askedAboutFor, describedFor, groupAnswersFor, optionStancesFor, putsForwardFor } from './jev';
-import { explainOptions, listOptions, optionsRequest, pickQuestion, questionRequest, questionsRequest, reasonsRequest, suggestQuestions, type StreamedOption, type ThreadOption } from './llm';
+import { askThread, explainOptions, listOptions, optionsRequest, pickQuestion, questionRequest, questionsRequest, reasonsRequest, suggestQuestions, threadAskRequest, type AskOptions, type StreamedOption, type ThreadOption } from './llm';
 
 // A Reddit Thread's Tally (CONTEXT.md). The model lists the Options and how the
 // thread writes them; Jev reads what each comment naming one says of it; the
@@ -419,6 +419,30 @@ export async function questionsOf(thread: Thread, { provider, reasoningEffort }:
   putQuestions.run(k, JSON.stringify(questions), Date.now());
 
   return questions;
+}
+
+// The answer to the last question in `chat`, kept for the same comments, so asking
+// it again costs nothing on any device. One asked earlier in the chat is looked up
+// as it was then, and a follow-up also as if it were asked on its own. An answer
+// its client left is only part of one, so it isn't kept.
+db.run('CREATE TABLE IF NOT EXISTS thread_answers (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts INTEGER NOT NULL)');
+
+const getAnswer = db.prepare<{ v: string }, [string]>('SELECT v FROM thread_answers WHERE k = ?');
+const putAnswer = db.prepare<void, [string, string, number]>('INSERT OR REPLACE INTO thread_answers (k, v, ts) VALUES (?, ?, ?)');
+const ANSWERING = Bun.hash(threadAskRequest({ id: '', title: '', text: '', comments: [] }, []).instructions).toString(36);
+
+export async function answerOf(thread: Thread, chat: ThreadTurn[], onText: (text: string) => void, options: AskOptions = {}): Promise<void> {
+  const turns = chat.map(({ question, answer }) => [normalizeQuestion(question), answer]);
+  const asked = turns.at(-1)![0];
+  const before = turns.slice(0, turns.findIndex(([question]) => question === asked));
+  const keyAfter = (earlier: typeof turns) => `${thread.id}:${options.provider ?? ''}:${options.reasoningEffort ?? ''}:${ANSWERING}:${sampleKey(thread.comments)}:${Bun.hash(JSON.stringify([earlier, asked])).toString(36)}`;
+  const k = keyAfter(before);
+  const hit = getAnswer.get(k) ?? getAnswer.get(keyAfter([]));
+
+  if (hit) return onText(hit.v);
+  const answer = await askThread(thread, chat, onText, options);
+
+  if (answer.trim() && !options.abortSignal?.aborted) putAnswer.run(k, answer, Date.now());
 }
 
 // The question the Tally counts answers to when the user asks none: the one

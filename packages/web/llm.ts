@@ -450,14 +450,16 @@ export const threadAskRequest = (thread: Thread, chat: ThreadTurn[]) => ({
 
 // The answer to the last question in `chat`, each piece of its text to
 // `onText` as the model writes it.
-export async function askThread(thread: Thread, chat: ThreadTurn[], onText: (text: string) => void, { provider = DEFAULT_PROVIDER, reasoningEffort, abortSignal }: AskOptions = {}): Promise<void> {
+export async function askThread(thread: Thread, chat: ThreadTurn[], onText: (text: string) => void, { provider = DEFAULT_PROVIDER, reasoningEffort, abortSignal }: AskOptions = {}): Promise<string> {
   const { model, providerOptions } = providerFor(provider, reasoningEffort);
   let sent = 0;
 
-  const { usage } = await writeText({ model, providerOptions, maxOutputTokens: 32768, abortSignal, ...threadAskRequest(thread, chat) }, (text) => {
+  const { text: answer, usage } = await writeText({ model, providerOptions, maxOutputTokens: 32768, abortSignal, ...threadAskRequest(thread, chat) }, (text) => {
     onText(text.slice(sent));
     sent = text.length;
   });
 
   report(provider, 'thread-ask', usage);
+
+  return answer;
 }

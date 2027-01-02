@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { TallyEvent, Thread, ThreadComment } from '@truescore/gmaps-shared';
+import type { TallyEvent, Thread, ThreadComment, ThreadTurn } from '@truescore/gmaps-shared';
 import { fakeModel } from './fake-model';
 import { setJevClient } from './jev';
 import { setModel } from './llm';
-import { combine, countOf, naming, SENT_CHAT, SENT_THREAD, tallyOption, tallyThread, telling } from './tally';
+import { answerOf, combine, countOf, naming, SENT_CHAT, SENT_THREAD, tallyOption, tallyThread, telling } from './tally';
 
 let n = 0;
 
@@ -275,6 +275,41 @@ describe('tallyOption', () => {
     await tallyOption(thread, 'q', { name: 'Schreiner', aliases: [], titles: [{ name: 'Pressure Passing', aliases: [] }] });
     // Schreiner's own read and his title's: none borrowed from Lovato's.
     expect(requests.flatMap((r) => Object.keys(r.questions))).toHaveLength(2);
+  });
+});
+
+describe('answerOf', () => {
+  afterEach(() => setModel(null));
+  test('a question asked again is answered from the last time, until the thread grows', async () => {
+    let calls = 0;
+    setModel(fakeModel(() => `answer ${++calls}`));
+    const thread = threadWith([comment('a', 'Sony')]);
+
+    const ask = async (chat: ThreadTurn[], on = thread) => {
+      let text = '';
+      await answerOf(on, chat, (t) => { text += t; });
+
+      return text;
+    };
+
+    const first = { question: 'Which one?', answer: 'answer 1' };
+    expect(await ask([{ question: 'Which one?' }])).toBe('answer 1');
+    expect(await ask([first, { question: 'which one' }])).toBe('answer 1');
+    expect(await ask([first, { question: 'Why?' }])).toBe('answer 2');
+    // On its own, "Why?" isn't the follow-up it was.
+    expect(await ask([{ question: 'Why?' }])).toBe('answer 3');
+    expect(await ask([{ question: 'Which one?' }], { ...thread, comments: [...thread.comments, comment('b', 'Bose')] })).toBe('answer 4');
+  });
+
+  test("an answer its client left isn't kept", async () => {
+    let calls = 0;
+    setModel(fakeModel(() => `answer ${++calls}`));
+    const thread = threadWith([comment('a', 'Sony')]);
+    const left = new AbortController();
+    await answerOf(thread, [{ question: 'Which?' }], () => left.abort(), { abortSignal: left.signal }).catch(() => {});
+    let text = '';
+    await answerOf(thread, [{ question: 'Which?' }], (t) => { text += t; });
+    expect(text).toBe('answer 2');
   });
 });
 
