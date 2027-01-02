@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in to Google</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #111; color: #eee; font: 16px system-ui }
+  form, nav { display: flex; gap: 8px; padding: 8px }
+  #account { flex-direction: column; padding: 16px }
+  [hidden] { display: none !important }
+  input { flex: 1; min-width: 0; font-size: 16px; padding: 12px; border: 1px solid #555; border-radius: 8px; background: #222; color: #fff }
+  button { min-height: 44px; padding: 12px; border: 0; border-radius: 8px; background: #1e7f4f; color: #fff; font-size: 16px }
+  nav button { flex: 1; background: #444 }
+  img { display: block; width: 100%; aspect-ratio: {{ratio}}; background: #222; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none }
+  p { margin: 0; padding: 8px 12px; color: #bbb }
+  #status { color: #fff; font-weight: 600 }
+</style>
+<p id="status" role="status">Connecting…</p>
+<form id="account" {{account}}>
+  <p>The throwaway Google account, not your own. Kept in your Mac's keychain, so it can sign in by itself next time.</p>
+  <input id="email" type="email" aria-label="Email" placeholder="Email" autocomplete="off" required>
+  <input id="password" type="password" aria-label="Password" placeholder="Password" autocomplete="off" required>
+  <button>Save and sign in</button>
+</form>
+<img id="screen" alt="The sign-in page on your Mac">
+<form id="type">
+  <input id="text" aria-label="Text to type" placeholder="Tap a box above, type here" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button>Type it</button>
+</form>
+<nav><button id="back">Delete</button><button id="tab">Tab</button><button id="enter">Enter</button></nav>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let ws, finished = false;
+  const send = (m) => ws.send(JSON.stringify(m));
+
+  (function connect() {
+    ws = new WebSocket(location.href.replace(/^http/, 'ws') + '/ws');
+    ws.onopen = () => { $('status').textContent = 'Connected to your Mac'; };
+    ws.onclose = () => { if (!finished) { $('status').textContent = 'Reconnecting…'; setTimeout(connect, 1000); } };
+    ws.onmessage = ({ data }) => {
+      if (data[0] !== ':') return void ($('screen').src = 'data:image/jpeg;base64,' + data);
+      $('status').textContent = data.slice(1);
+      finished = !data.endsWith('…');
+    };
+  })();
+
+  const screen = $('screen');
+  let from = 0, at = 0, moved = false;
+  screen.onpointerdown = (e) => { from = at = e.clientY; moved = false; screen.setPointerCapture(e.pointerId); };
+  screen.onpointermove = (e) => {
+    if (!e.buttons) return;
+    moved ||= Math.abs(e.clientY - from) > 8;
+    if (moved) { send({ t: 'scroll', y: (at - e.clientY) / screen.clientHeight }); at = e.clientY; }
+  };
+  screen.onpointerup = (e) => {
+    const r = screen.getBoundingClientRect();
+    if (!moved) send({ t: 'tap', x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height });
+  };
+  $('account').onsubmit = (e) => {
+    e.preventDefault();
+    send({ t: 'account', email: $('email').value, password: $('password').value });
+    $('password').value = '';
+    $('account').hidden = true;
+    $('status').textContent = 'Signing in…';
+  };
+  $('type').onsubmit = (e) => { e.preventDefault(); if ($('text').value) send({ t: 'text', v: $('text').value }); $('text').value = ''; };
+  for (const k of ['back', 'tab', 'enter']) $(k).onclick = () => send({ t: 'key', k });
+</script>

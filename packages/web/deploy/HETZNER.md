@@ -61,17 +61,22 @@ ssh root@65.108.153.112 'curl -s localhost/api/maps-creds -H "x-truescore-seed: 
 ssh root@65.108.153.112 'curl -s -X POST localhost/api/maps-creds/renew -H "x-truescore-seed: $(sed -n "s/^TRUESCORE_SEED_SECRET=//p" /opt/truescore/.env)"'
 
 # THE ACCOUNT: a throwaway Google account, never a personal one (Google may lock it).
-# Sign it in, alone, in a fresh Firefox profile (Chrome can bind a Google session to the
-# device, which stops copied cookies working), open google.com/maps, then DevTools →
-# Network → reload → the document request → copy its `cookie` request header. Close the
-# window without signing out: signing out kills the cookies. Add the header to .env as
-# one single-quoted line, TRUESCORE_ACCOUNT_COOKIES='SID=…; HSID=…; …', and restart.
+# The Mac signs it in (deploy/google-signin.ts): launchd (com.mohamed.truescore-google-signin,
+# log in ~/Library/Logs/truescore-google-signin.log) checks the server's last mint every 15
+# minutes, and when it went out signed out, types the account in from the Mac's keychain
+# (service truescore-google) in a Chrome of its own, tries the cookies in a mint beside the
+# live server, then writes them to .env as TRUESCORE_ACCOUNT_COOKIES='SID=…; HSID=…; …' and
+# restarts. They need __Secure-1PSIDTS: without it Google caps the session. If Google asks for more, a
+# Telegram message links a page (tailnet only) to finish it on the phone. It tries once a
+# day, so as not to get the account locked. That Chrome keeps no session: one used in two
+# places is ended by Google.
 # The server rotates the account's cookies every 10 minutes, as a signed-in browser
 # does, and keeps the rotated set in /var/lib/truescore/account.json (mode 600), so
 # restarts carry it on; a new env value supersedes that file. Every `type=mint` event
 # logs signedIn, and a `type=rotate result=fail` event means Google refused a rotation:
-# when mints log signedIn=false, sign in again and replace the env line.
-ssh -t root@65.108.153.112 'nano /opt/truescore/.env && systemctl restart truescore'
+# when mints log signedIn=false, the Mac signs in again. On the Mac:
+bun packages/web/deploy/google-signin.ts --force   # sign in now
+bun packages/web/deploy/google-signin.ts --setup   # another account or password, typed on the phone page
 
 # tune proactive mint cadence (minutes; default 240 = every 4h; 0 disables → reactive
 # + boot only). Well inside the ~day a session lasts, so it never expires in front of
