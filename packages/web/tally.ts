@@ -298,12 +298,13 @@ const subjectsOf = (o: ThreadOption, all: ThreadOption[]): [Subject, ...Subject[
 // Option). `group` holds the answers to the post's list as a whole
 // (groupAnswersOf), `asked` the keys of the things the post asks about
 // (askedOf; all of them when not given), `picked` the comments speaking of it
-// in their own words (pickedOf).
-export async function tallyOption(thread: Thread, question: string, o: ThreadOption, all: ThreadOption[] = [o], group?: ReadonlySet<string>, asked?: ReadonlySet<string>, picked?: ReadonlySet<string>): Promise<OptionTally | null> {
+// in their own words (pickedOf). With `titlesOnly`, what's said of the maker is
+// left unread: its titles are the rows (thingsOf).
+export async function tallyOption(thread: Thread, question: string, o: ThreadOption, all: ThreadOption[] = [o], group?: ReadonlySet<string>, asked?: ReadonlySet<string>, picked?: ReadonlySet<string>, titlesOnly = false): Promise<OptionTally | null> {
   const listed = listedOf(o);
 
-  const [own, ...titles] = await Promise.all(subjectsOf(o, all).map((s, i) =>
-    readsOf(thread, question, s, group, !asked || asked.has(s.key), i ? undefined : picked)));
+  const [own, ...titles] = await Promise.all(subjectsOf(o, all).map((s, i): ReturnType<typeof readsOf> | Record<string, Stance> =>
+    titlesOnly && !i ? {} : readsOf(thread, question, s, group, !asked || asked.has(s.key), i ? undefined : picked)));
 
   if (!own || titles.some((r) => !r)) return null;
 
@@ -506,9 +507,9 @@ const REASONS_EACH = 5;
 
 async function reasonsOf(thread: Thread, question: string, options: ThreadOption[], { provider, reasoningEffort }: LlmOverrides, write: (e: TallyEvent) => void, asked: ReadonlySet<string>, picks: ReadonlySet<string>[], things: boolean): Promise<void> {
   const groups = options.flatMap((o, i) => {
-    const [own, ...titles] = subjectsOf(o, options).map((s, j) => ({ key: s.key, option: s.name, named: naming(thread, s.names, s.rivals, undefined, asked.has(s.key), j ? undefined : picks[i]) }));
+    const [own, ...titles] = subjectsOf(o, options);
 
-    return things && titles.length ? titles : [own!];
+    return (things && titles.length ? titles : [own]).map((s) => ({ key: s.key, option: s.name, named: naming(thread, s.names, s.rivals, undefined, asked.has(s.key), s === own ? picks[i] : undefined) }));
   })
     .flatMap((g) => {
       const people = new Set(g.named.map(personOf)).size;
@@ -678,8 +679,9 @@ async function askedOf(question: string, post: string, options: ThreadOption[]):
 // For each Option, the comments speaking of it where the answers put it in
 // their own words rather than name it ("make them at home": "they're so easy to
 // make", a recipe link), which a search for its names misses: Jev says whether
-// it's one, then which comments speak of it. None when Jev can't say.
-async function pickedOf(thread: Thread, question: string, options: ThreadOption[]): Promise<ReadonlySet<string>[]> {
+// it's one, then which comments speak of it. None when Jev can't say, nor for a maker
+// whose titles are the rows.
+async function pickedOf(thread: Thread, question: string, options: ThreadOption[], things: boolean): Promise<ReadonlySet<string>[]> {
   const counted = thread.comments.filter(countsInTally);
   const texts = counted.map((c) => words(c.body));
 
@@ -692,7 +694,7 @@ async function pickedOf(thread: Thread, question: string, options: ThreadOption[
   const described = await describedFor(question, options.map(describeOption), mentions);
 
   return Promise.all(options.map(async (o, i) => {
-    if (!described?.[i]) return new Set<string>();
+    if (!described?.[i] || (things && o.titles.length)) return new Set<string>();
     const says = await putsForwardFor(question, o.name, describeOption(o), counted.map((c) => c.body));
 
     return new Set(says ? counted.filter((_, j) => says[j]).map((c) => c.id) : []);
@@ -743,14 +745,14 @@ export async function tallyThread(thread: Thread, write: (e: TallyEvent) => void
     // Asked once the post names two Options.
     options.filter((o) => sayer(needles(namesOf(o)))(post)).length >= 2 ? groupAnswersOf(thread, own) : undefined,
     askedOf(own, post, options),
-    pickedOf(thread, question, options),
+    pickedOf(thread, question, options, things),
   ]);
 
   const counted = new Set<string>();
 
   const [tallies] = await Promise.all([
     Promise.all(options.map(async (o, i) => {
-      const t = await tallyOption(thread, question, o, options, answers, asked, picks[i]);
+      const t = await tallyOption(thread, question, o, options, answers, asked, picks[i], things && o.titles.length > 0);
 
       for (const row of t ? (things ? thingsOf(t) : [t]) : []) {
         list({ key: row.key, name: row.name, titles: row.titles.map(({ key, name }) => ({ key, name })) });
