@@ -10,6 +10,9 @@ const SVG = 'http://www.w3.org/2000/svg';
 const ANGLES = 40;
 const GAP = 0.06;
 
+// However many bubbles land, they take as long as this many.
+const LANDING = 30;
+
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<string, string | number>): SVGElementTagNameMap[K] {
   const element = document.createElementNS(SVG, tag);
 
@@ -35,23 +38,37 @@ export function icon(name: keyof typeof ICONS) {
 // `aspect` is how much wider than tall the cloud spreads.
 function pack(marks: Mark[], floor: number, aspect: number): Placed[] {
   const placed: Placed[] = [];
-  const free = (x: number, y: number, r: number) => placed.every((p) => Math.hypot(p.x - x, p.y - y) >= (p.r + r) * (1 + GAP) - 1e-6);
+  const free = (x: number, y: number, r: number) => placed.every((p) => (p.x - x) ** 2 + (p.y - y) ** 2 >= ((p.r + r) * (1 + GAP) - 1e-6) ** 2);
+
+  // Bubbles with room beside them. One with none for the smallest size never has any again.
+  const edge = new Set<Placed>();
 
   for (const mark of marks.toSorted((a, b) => b.score - a.score)) {
     const r = Math.max(Math.sqrt(Math.max(mark.score, 0)), floor);
     let best = { x: 0, y: 0, far: placed.length ? Infinity : 0 };
 
-    for (const p of placed) {
+    for (const p of edge) {
+      let room = r > floor;
+
       for (let step = 0; step < ANGLES; step++) {
         const angle = (step / ANGLES) * 2 * Math.PI;
         const x = p.x + Math.cos(angle) * (p.r + r) * (1 + GAP), y = p.y + Math.sin(angle) * (p.r + r) * (1 + GAP);
         const far = Math.hypot(x / aspect, y);
 
-        if (far < best.far && free(x, y, r)) best = { x, y, far };
+        // Farther than the best so far: not worth checking, so it may have room.
+        if (far >= best.far) room = true;
+        else if (free(x, y, r)) {
+          best = { x, y, far };
+          room = true;
+        }
       }
+
+      if (!room) edge.delete(p);
     }
 
-    placed.push({ ...mark, x: best.x, y: best.y, r });
+    const added = { ...mark, x: best.x, y: best.y, r };
+    placed.push(added);
+    edge.add(added);
   }
 
   return placed;
@@ -78,7 +95,7 @@ export function clouds(groups: Mark[][], aspect: number): SVGSVGElement[] {
     placed.forEach((p, order) => {
       const circle = svg('circle', { cx: p.x, cy: p.y, r: p.r, class: `tally-${p.stance ?? 'unread'}` });
       circle.dataset.comment = p.id;
-      circle.style.setProperty('--order', String(order));
+      circle.style.setProperty('--order', String(order * Math.min(1, LANDING / placed.length)));
       drawing.append(circle);
     });
 
