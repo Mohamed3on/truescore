@@ -111,7 +111,7 @@ for (const file of files) {
     if (e.type === 'listed' && !listedAt) listedAt = performance.now() - t0;
 
     if (e.type === 'option') produced.push(e.option);
-  }, { provider }).catch((e) => { error = e instanceof Error ? e.message : String(e); });
+  }, { provider }, undefined, 'maker').catch((e) => { error = e instanceof Error ? e.message : String(e); });
   const took = performance.now() - t0;
 
   const used = new Set<OptionTally>();

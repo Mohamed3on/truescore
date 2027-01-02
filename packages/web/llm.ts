@@ -331,6 +331,30 @@ export async function listOptions(question: string, comments: string[], onOption
   return options;
 }
 
+// A listing made in parts (web/tally.ts) put right: each part was listed without
+// seeing the others, so one thing (or title) can be there under two names, and a broad kind
+// can stand beside the particular ones a single list would have kept to. Only
+// numbers come back, so it takes a second whatever the list's length.
+export const sortOutRequest = (question: string, options: ThreadOption[]) => {
+  let n = 0;
+  const line = ({ name, aliases }: { name: string; aliases: string[] }) => `${++n}. ${name}${aliases.length ? ` (also written ${aliases.join(', ')})` : ''}`;
+
+  return {
+    maxOutputTokens: 4096,
+    schema: z.object({ same: z.array(z.array(z.number().int())), drop: z.array(z.number().int()) }),
+    prompt: `Question:\n${question}\n\n---\n\nOptions its answers put forward, listed from separate parts of them, each maker with its titles under it:\n\n${options.map((o) => [line(o), ...o.titles.map((t) => `   ${line(t)}`)].join('\n')).join('\n')}\n\n---\n\nsame: each set of numbers that are one and the same Option, or one and the same title of a maker, under different names (singular and plural, a short and a full name, a loose name for a maker's one such product, a reworded description, blanket answers that mean the same), the best name first. Things that are only alike, or one a variant of the other, are not the same.\n\ndrop: the numbers that aren't an answer of their own beside the rest: a broad kind of thing where the question asks for a particular one and particular ones of that kind are listed, several things joined in one, or the asker's own situation. Keep anything you're unsure of.\n\nEmpty lists when there are none.`,
+  };
+};
+
+export async function sortOutOptions(question: string, options: ThreadOption[], provider: Provider = DEFAULT_PROVIDER): Promise<{ same: number[][]; drop: number[] }> {
+  const { model, providerOptions } = (!fakeModel && NO_REASONING[provider]) || providerFor(provider);
+  const r = await writeObject({ model, providerOptions, ...sortOutRequest(question, options) });
+
+  if (r.usage) report(provider, 'sort out', r.usage);
+
+  return r.object;
+}
+
 // Questions the answers answer, offered to tally in place of the post's (a
 // thread that asks "X vs Y, opinions?" is answered by "which do you prefer?").
 // A call of its own: asked of the listing call too, they cost it Options; and

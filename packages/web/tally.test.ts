@@ -3,7 +3,7 @@ import type { TallyEvent, Thread, ThreadComment, ThreadTurn } from '@truescore/g
 import { fakeModel } from './fake-model';
 import { setJevClient } from './jev';
 import { setModel } from './llm';
-import { answerOf, combine, countOf, naming, SENT_CHAT, SENT_THREAD, tallyOption, tallyThread, telling } from './tally';
+import { answerOf, combine, countOf, mergeOptions, naming, SENT_CHAT, SENT_THREAD, tallyOption, tallyThread, telling } from './tally';
 
 let n = 0;
 
@@ -374,5 +374,61 @@ describe('tallyThread', () => {
 
     expect(await listed()).toEqual(['Sony']);
     expect(await listed('Which is the worst?')).toEqual(['Bose']);
+  });
+
+  test("a thread opened again calls no model, though Reddit blurs its points and their order", async () => {
+    let calls = 0;
+    setModel(fakeModel((fields) => {
+      calls++;
+
+      return JSON.stringify(fields.includes('options') ? { options: [{ name: 'Sony', aliases: [], titles: [] }] } : Object.fromEntries(fields.map((key) => [key, `${key} ${calls}`])));
+    }));
+
+    const thread = threadWith([comment('a', 'Sony is great', { score: 9 }), comment('b', 'Sony is the best', { score: 8 }), comment('c', 'Sony, sure', { score: 0 })]);
+    await tallyThread(thread, () => {});
+    const first = calls;
+    await tallyThread({ ...thread, comments: [{ ...thread.comments[1]!, score: 10 }, thread.comments[0]!, thread.comments[2]!] }, () => {});
+    expect(calls).toBe(first);
+  });
+
+  test('a list the model ended early, naming little of what the comments do, is asked for once more', async () => {
+    let lists = 0;
+    setModel(fakeModel((fields) => JSON.stringify(fields.includes('options')
+      ? { options: (lists++ ? ['Sony', 'Bose', 'Sennheiser'] : ['Sony']).map((name) => ({ name, aliases: [], titles: [] })) }
+      : {})));
+
+    const events: TallyEvent[] = [];
+    await tallyThread(threadWith([comment('a', 'Sony'), comment('b', 'Bose'), comment('c', 'Sennheiser')]), (e) => events.push(e));
+    expect(lists).toBe(2);
+    expect(events.flatMap((e) => (e.type === 'option' ? [e.option.name] : []))).toEqual(['Sony', 'Bose', 'Sennheiser']);
+  });
+
+  test('where particular things are asked for, each title is a row, and its maker one only for what names no title', async () => {
+    setModel(fakeModel((fields) => JSON.stringify(fields.includes('options')
+      ? { options: [{ name: 'Beck', aliases: [], titles: [{ name: 'Morning', aliases: [] }] }, { name: 'Bones', aliases: [], titles: [{ name: 'Dirt', aliases: [] }] }] }
+      : {})));
+
+    const thread = threadWith([comment('a', 'Morning by Beck is great'), comment('b', 'anything by Beck is great'), comment('c', 'Bones - Dirt, great')]);
+    const events: TallyEvent[] = [];
+    await tallyThread(thread, (e) => events.push(e), {}, undefined, 'thing');
+    const rows = events.flatMap((e) => (e.type === 'option' ? [[e.option.name, Object.keys(e.option.reads)]] : []));
+    expect(Object.fromEntries(rows)).toEqual({ 'Morning – Beck': ['a'], Beck: ['b'], 'Dirt – Bones': ['c'] });
+  });
+});
+
+describe('mergeOptions', () => {
+  const option = (name: string, aliases: string[] = [], titles: string[] = []) => ({ name, aliases, titles: titles.map((t) => ({ name: t, aliases: [] })) });
+
+  test('the same thing listed by several parts of a thread is one, with all its names and titles', () => {
+    expect(mergeOptions([option('Sony', [], ['XM5']), option('Wrist lock'), option('Bose'), option('Sonys', ['Soni'], ['XM5', 'XM4']), option('Wrist locks')])).toEqual([
+      { ...option('Sony', ['Sonys', 'Soni']), titles: [{ name: 'XM5', aliases: [] }, { name: 'XM4', aliases: [] }] },
+      option('Wrist lock', ['Wrist locks']),
+      option('Bose'),
+    ]);
+  });
+
+  test('a thing listed alone goes under the one maker another part knows it by', () => {
+    expect(mergeOptions([option('XM5'), option('Sony', [], ['XM5'])])).toEqual([option('Sony', [], ['XM5'])]);
+    expect(mergeOptions([option('Angel'), option('Massive Attack', [], ['Angel']), option('Robbie', [], ['Angel'])])).toHaveLength(3);
   });
 });

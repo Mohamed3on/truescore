@@ -263,6 +263,14 @@ export const askedAboutFor = (thread: string, options: string[]): Promise<boolea
     (option) => noul({ question: ASKED_QUESTION, option }), yesNo)
     .then((says) => says && says.map((v) => v === '1'));
 
+// Whether a Tally question asks for particular things, so each song or model gets
+// a row of its own (web/tally.ts), or for who makes them. Things, when Jev can't say.
+const THINGS_QUESTION = 'Does `thread` ask for particular works or products (songs, films, courses, models), rather than for who makes or sells them (artists, teachers, brands, stores)?';
+
+export const asksForThingsFor = (thread: string): Promise<boolean> =>
+  judge('things', Bun.hash(THINGS_QUESTION).toString(36), {}, [thread], (asked) => noul({ question: THINGS_QUESTION, thread: asked }), yesNo)
+    .then((says) => says?.[0] !== '0');
+
 // Whether each Option is one the answers put in their own words rather than
 // name (web/tally.ts): "make them at home" is, and its answers ("they're so
 // easy to make", a recipe link) are found by asking, not by its name. Each
