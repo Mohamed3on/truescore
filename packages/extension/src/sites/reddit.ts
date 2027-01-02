@@ -7,7 +7,7 @@
 // the thread anything: answered from the same comments, citing the ones each
 // answer rests on, and kept for the thread's next visit. Under the drawer's head,
 // the question it tallies: the post's, or one of the user's own.
-import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, plainComment, QUOTE_CHARS, replaceChips, signedNet, speakersOf, STANCE_MARKS, tallyLead, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
+import { compareTally, countsInTally, mdToHtml, MIN_TALLY_PEOPLE, plainComment, QUOTE_CHARS, replaceChips, signedNet, speakersOf, STANCE_MARKS, tallyLeads, tallySides, threadFromListing, type ListedOption, type OptionTally, type Stance, type TallyCount, type TallyEvent, type Thread, type TitleTally } from '@truescore/gmaps-shared';
 import { loadQAs, saveQA } from '../shared/qa-history';
 import { askThread, requestTally, suggestQuestions, tallyReady } from '../shared/tally';
 import { expectMount } from '../shared/breakage';
@@ -60,7 +60,7 @@ let view: View = 'people';
 let level: Level = 'makers';
 let openKey: string | null = null;
 
-// The Option first by people and by upvotes alike, if one is (tallyLead).
+// The Option first by people and by upvotes alike, if one is (tallyLeads).
 let leadKey: string | null = null;
 let openTitle: string | null = null;
 let stop: (() => void) | null = null;
@@ -652,7 +652,8 @@ function render() {
   const visible = level === 'products' && !levelSwitch.hidden ? shown().flatMap(products) : shown();
   const counted = visible.filter((r) => r.tally && speakersOf(r.tally.count) >= MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
   const pending = visible.filter((r) => !r.tally);
-  leadKey = tallyLead(counted.map((r) => r.tally!))?.key ?? null;
+  const leads = tallyLeads(counted.map((r) => r.tally!));
+  leadKey = leads.people === leads.upvotes ? leads.people?.key ?? null : null;
   const folded = visible.filter((r) => r.tally && speakersOf(r.tally.count) < MIN_TALLY_PEOPLE).sort((a, b) => byStanding(a.tally!.count, b.tally!.count));
   replaceChips(list, [...counted, ...pending].map((r) => ({ key: r.listed.key, el: rowEl(r) })));
   onceList.replaceChildren(...folded.map(rowEl));

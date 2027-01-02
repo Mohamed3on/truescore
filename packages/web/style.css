@@ -317,116 +317,118 @@ body[data-state="shared"] form#form { display: none; }
 
 .visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.tally-header { padding-block: 0.5rem 0.875rem; }
-.tally-editor { border: 0; }
-.tally-editor > summary { font-size: 0.875rem; list-style: none; }
-.tally-editor > summary::-webkit-details-marker { display: none; }
-.tally-question { color: var(--t1); text-wrap: pretty; }
-.tally-change { color: var(--teal); font-weight: 500; }
+.tally-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-block-size: 44px; }
+.tally-bar > .tally-status { margin: 0; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.tally-text-button { flex-shrink: 0; min-block-size: 44px; padding: 0; border: 0; background: none; color: var(--teal); font: 500 0.875rem/1.35 'Sora', sans-serif; letter-spacing: normal; cursor: pointer; }
+.shared-result > .tally-asked { margin: 0 0 0.75rem; font-weight: 500; }
+.tally-editor { padding-block-end: 0.75rem; }
 .tally-editor .shared-form { margin-block-end: 0.5rem; }
 .tally-editor > .shared-button { margin-inline-end: 0.375rem; margin-block-end: 0.5rem; }
-.tally-suggestions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-block-end: 0.5rem; }
-.tally-suggestions:empty { display: none; }
+.tally-suggestions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .tally-suggestions .shared-button { text-align: start; }
 .tally-suggestions .shared-button[aria-pressed="true"] { border-color: rgba(109,211,206,0.5); background: rgba(109,211,206,0.1); }
-.tally-header > .tally-status { margin-block: 0.25rem 0.75rem; min-block-size: 1.25rem; font-variant-numeric: tabular-nums; }
-.tally-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.tally-segments { padding: 0; margin: 0; border: 0; min-inline-size: 0; }
-.tally-segment-options {
-  display: flex;
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 8px;
-  background: rgba(255,255,255,0.04);
-}
-.tally-segments label { position: relative; }
-.tally-segments label > input { position: absolute; inset: 0; opacity: 0; width: 100%; margin: 0; cursor: pointer; }
-.tally-segments label > span {
-  display: flex;
+
+/* One table: a name, its net people and its net upvotes. The head ranks by the
+   column tapped, and stays on screen. Rows run edge to edge. */
+.tally-head, .tally-list, .tally-once, .tally-dock { margin-inline: calc(-1 * var(--panel-pad)); }
+.tally-head, .tally-row > summary, .tally-pending { display: grid; grid-template-columns: minmax(0, 1fr) 4rem 4.75rem; column-gap: 0.5rem; padding-inline: var(--panel-pad); }
+.tally-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
   align-items: center;
-  min-block-size: 42px;
-  padding-inline: 0.75rem;
-  border-radius: 7px;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  border-block-start: 1px solid var(--hairline);
+  background: #0e1018;
   color: var(--t2);
+  font-size: 0.8125rem;
 }
-.tally-segments label > input:checked + span { background: rgba(109,211,206,0.14); color: var(--teal); }
+.tally-segments { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.tally-segment-options { display: flex; gap: 1rem; }
+.tally-sort { grid-column: 2 / -1; }
+.tally-sort .tally-segment-options { display: grid; grid-template-columns: 4rem 4.75rem; gap: 0.5rem; }
+.tally-segments label { position: relative; }
+.tally-segments label > input { position: absolute; inset: 0; inline-size: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tally-segments label > span { display: flex; align-items: center; min-block-size: 44px; font-weight: 500; }
+.tally-sort label > span { justify-content: flex-end; }
+.tally-sort label > input:checked + span::after { content: '↓'; content: '↓' / ''; margin-inline-start: 0.125rem; }
+.tally-segments label > input:checked + span { color: var(--teal); }
 .tally-segments label > input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: -2px; }
 
-/* Rows run edge to edge, so a tint or a hover covers the whole row. */
-.tally-list, .tally-once { margin-inline: calc(-1 * var(--panel-pad)); }
 .tally-list > li, .tally-once { border-block: 1px solid var(--hairline); border-block-end: 0; }
 .tally-once > summary { padding-inline: var(--panel-pad); font-size: 0.875rem; }
 .tally-once > .tally-list { margin-inline: 0; }
 .tally-row > summary {
-  display: grid;
-  grid-template: "badge badge badge" auto "name net mark" auto "split split split" auto "why why why" auto / minmax(0, 1fr) auto 0.5rem;
-  column-gap: 0.75rem;
-  align-items: baseline;
-  padding: 0.875rem var(--panel-pad);
+  align-items: center;
+  min-block-size: 48px;
+  padding-block: 0.625rem;
   cursor: pointer;
   list-style: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
 .tally-row > summary::-webkit-details-marker { display: none; }
-.tally-row > summary::after { content: ''; grid-area: mark; align-self: start; margin-block-start: 0.5rem; inline-size: 0.5rem; block-size: 0.5rem; border: solid var(--t3); border-width: 0 1px 1px 0; transform: rotate(45deg); }
-.tally-row[open] > summary::after { margin-block-start: 0.75rem; transform: rotate(225deg); }
 .shared-result .tally-row > summary:focus-visible { outline-offset: -2px; }
-.tally-lead > .tally-row > summary { background: rgba(74,222,128,0.1); }
-.tally-badge { grid-area: badge; margin-block-end: 0.25rem; color: var(--pos); font-size: 0.8125rem; font-weight: 500; }
-.tally-name { grid-area: name; font-size: 1rem; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
-.tally-name small { display: block; color: var(--t2); font-size: 0.8125rem; font-weight: 400; }
-.tally-net { grid-area: net; font: 600 1.25rem/1.2 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; text-align: end; }
-.tally-figures { grid-area: split; display: flex; flex-wrap: wrap; column-gap: 0.875rem; margin-block-start: 0.125rem; color: var(--t2); font-size: 0.8125rem; }
-.tally-figures strong { color: var(--t1); font: 500 0.8125rem/1.5 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
-.tally-reason { grid-area: why; margin-block-start: 0.375rem; max-inline-size: 60ch; color: var(--t2); font-size: 0.875rem; text-wrap: pretty; }
-.tally-pending { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.875rem var(--panel-pad); color: var(--t2); font-size: 0.8125rem; }
-.tally-pending .tally-name { font-weight: 400; }
+.tally-name { min-inline-size: 0; line-height: 1.4; }
+.tally-title { display: block; position: relative; font-weight: 500; }
+/* In the gutter, where it costs the name no width. */
+.tally-title::before { content: ''; position: absolute; inset-block-start: 0.5rem; inset-inline-start: -0.75rem; inline-size: 0.3125rem; block-size: 0.3125rem; border: solid var(--t3); border-width: 1px 1px 0 0; transform: rotate(45deg); }
+.tally-row[open] > summary .tally-title::before { transform: rotate(135deg); }
+.tally-name small { display: block; color: var(--t2); font-size: 0.8125rem; }
+.tally-net { color: var(--t2); font: 500 0.9375rem/1.4 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; text-align: end; }
+.tally-sorted { color: var(--t1); font-weight: 600; }
 .tally-praise { color: var(--pos); }
 .tally-complain { color: var(--neg); }
 .tally-mixed { color: var(--gold); }
-.tally-row-details { padding: 0 var(--panel-pad) 0.875rem; }
-.tally-row-details .tally-list { margin-block-end: 0.5rem; border-block-end: 1px solid var(--hairline); background: rgba(255,255,255,0.03); }
-.tally-row-details .tally-name { font-size: 0.9375rem; font-weight: 500; }
-.tally-row-details .tally-net { font-size: 1rem; }
+.tally-lead > .tally-row > summary { background: rgba(74,222,128,0.1); }
+.tally-badge { display: block; color: var(--pos); font-size: 0.8125rem; font-weight: 500; }
+.tally-reason { grid-column: 1 / -1; margin-block-start: 0.25rem; color: var(--t2); font-size: 0.875rem; text-wrap: pretty; }
+.tally-pending { align-items: center; min-block-size: 48px; color: var(--t2); font-size: 0.8125rem; }
+.tally-pending > .tally-name { font-size: 0.9375rem; }
+.tally-pending > :last-child { grid-column: 2 / -1; text-align: end; }
+
+.tally-row-details { padding: 0 var(--panel-pad) 0.5rem; }
+.tally-row-details .tally-list { margin-block: 0.5rem; border-block-end: 1px solid var(--hairline); background: rgba(255,255,255,0.03); }
 .tally-receipts > li { padding-block-end: 0.75rem; border-block-start: 1px solid var(--hairline); }
-.tally-receipts > li:first-child { border-block-start: 0; }
+.tally-list + .tally-receipts > li:first-child { border-block-start: 0; }
 .shared-result .tally-receipts > li > a { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.625rem; min-block-size: 44px; font-size: 0.8125rem; text-decoration: none; }
 .tally-stance { font-weight: 500; }
 .tally-quote { font-size: 0.875rem; }
 .tally-quote > :first-child { margin-block-start: 0; }
-.tally-more { letter-spacing: normal; min-block-size: 44px; padding: 0; border: 0; background: none; color: var(--teal); font: 500 0.875rem/1.35 'Sora', sans-serif; cursor: pointer; }
-@media (hover: hover) {
-  .tally-segments label > input:not(:checked):hover + span { background: var(--t5); color: var(--t1); }
-  .tally-row > summary:hover { background: var(--t5); }
-  .tally-lead > .tally-row > summary:hover { background: rgba(74,222,128,0.14); }
-  .shared-result .tally-receipts > li > a:hover { text-decoration: underline; }
-}
-.tally-row > summary:active { background: rgba(255,255,255,0.1); }
-.tally-answers:has(article) { margin-inline: calc(-1 * var(--panel-pad)); padding-inline: var(--panel-pad); border-block-start: 1px solid var(--hairline); }
-.tally-answers > p { margin-block: 0.75rem; }
-.tally-chat article { scroll-margin-block-start: 1rem; }
-.tally-chat article:first-child { border-block-start: 0; }
+.tally-home { display: none; }
 
-/* Always on screen: it sticks to the viewport's foot while the list scrolls. */
-.tally-ask {
-  position: sticky;
-  inset-block-end: 0;
-  z-index: 1;
-  margin: 0 calc(-1 * var(--panel-pad)) calc(-1 * var(--panel-pad));
-  padding: 0.75rem var(--panel-pad) max(0.75rem, env(safe-area-inset-bottom));
-  border-block-start: 1px solid var(--hairline);
-  border-radius: 0 0 15px 15px;
-  background: #0e1018;
-}
-.tally-chat article { padding-block: 0.75rem; border-block-start: 1px solid var(--hairline); }
+.tally-dock { position: sticky; inset-block-end: 0; z-index: 2; margin-block-end: calc(-1 * var(--panel-pad)); border-block-start: 1px solid rgba(255,255,255,0.12); border-radius: 0 0 15px 15px; background: #0e1018; }
+.tally-dock > form { padding: 0.75rem var(--panel-pad) max(0.75rem, env(safe-area-inset-bottom)); }
+.tally-answers-toggle { display: block; inline-size: 100%; min-block-size: 44px; padding: 0 var(--panel-pad); border: 0; border-block-end: 1px solid var(--hairline); border-radius: 0; background: rgba(255,255,255,0.04); color: var(--teal); font: 500 0.875rem/1.35 'Sora', sans-serif; letter-spacing: normal; text-align: start; cursor: pointer; }
+.tally-answers { max-block-size: 55dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--panel-pad); border-block-end: 1px solid var(--hairline); background: rgba(255,255,255,0.04); }
+.tally-chat article { padding-block: 0.75rem; }
+.tally-chat article + article { border-block-start: 1px solid var(--hairline); }
 .tally-answer { color: var(--t2); }
+.tally-answer ul, .tally-answer ol { padding-inline-start: 1.25rem; }
 .tally-cite { padding: 0.25rem; }
+.tally-row > summary:active, .tally-answers-toggle:active { background: rgba(255,255,255,0.1); }
+@media (hover: hover) {
+  .tally-segments label > input:not(:checked):hover + span { color: var(--t1); }
+  .tally-row > summary:hover, .tally-answers-toggle:hover { background: rgba(255,255,255,0.08); }
+  .tally-lead > .tally-row > summary:hover { background: rgba(74,222,128,0.14); }
+  .shared-result .tally-receipts > li > a:hover, .tally-text-button:hover { text-decoration: underline; }
+}
 @media (max-width: 559px) {
   .shared-result { margin-inline: -16px; border-inline: 0; border-radius: 0; }
   .shared-result h1 { font-size: 1.3125rem; }
-  .tally-ask { border-radius: 0; }
+
+  /* A phone opens on the ranking: no site bar, a short title, and reasons only
+     for the firsts and the row that's open. */
+  body:has(.tally-head) { padding-block: env(safe-area-inset-top) 0; }
+  body:has(.tally-head) main > header { display: none; }
+  body:has(.tally-head) main > .status:empty { min-height: 0; margin: 0; padding: 0; }
+  .shared-result:has(.tally-head) { padding-block-start: 0.625rem; }
+  .shared-heading:has(~ .tally-head) { flex-wrap: nowrap; align-items: center; padding: 0; border: 0; }
+  .shared-heading:has(~ .tally-head) h1 { display: -webkit-box; overflow: hidden; font-size: 1.0625rem; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tally-row:not([open]) > summary > .tally-reason { display: none; }
+  .tally-lead > .tally-row > summary > .tally-reason { display: block; }
+  .tally-home { display: flex; align-items: center; min-block-size: 44px; margin-block: 0.25rem; font-size: 0.875rem; }
+  .tally-once { border-block-end: 1px solid var(--hairline); }
+  .tally-dock { border-radius: 0; }
 }
 @media (min-width: 560px) {
   .item-overview:has(.item-histogram) { grid-template-columns: 0.8fr 1.2fr; }

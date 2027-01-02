@@ -14,13 +14,16 @@ export function compareTally(a: TallyCount, b: TallyCount, view: TallyView): num
   return (bFor - bAgainst) - (aFor - aAgainst) || aAgainst - bAgainst || b.upFor - a.upFor;
 }
 
-// The one first by people and by upvotes alike, if one is and both are for it.
-export function tallyLead<T extends { count: TallyCount }>(tallies: T[]): T | undefined {
-  const firstBy = (view: TallyView) => [...tallies].sort((a, b) => compareTally(a.count, b.count, view))[0];
-  const lead = firstBy('people');
-  const { for: forCount, against, upFor, upAgainst } = lead?.count ?? { for: 0, against: 0, upFor: 0, upAgainst: 0 };
+// The one most people are for, and the one with the most upvotes for it.
+export function tallyLeads<T extends { count: TallyCount }>(tallies: T[]): Partial<Record<TallyView, T>> {
+  const firstBy = (view: TallyView) => {
+    const first = [...tallies].sort((a, b) => compareTally(a.count, b.count, view))[0];
+    const [forCount, againstCount] = first ? tallySides(first.count, view) : [0, 0];
 
-  return lead === firstBy('upvotes') && forCount > against && upFor > upAgainst ? lead : undefined;
+    return forCount > againstCount ? first : undefined;
+  };
+
+  return { people: firstBy('people'), upvotes: firstBy('upvotes') };
 }
 
 type TallyRow = { tally: TitleTally; titles: TitleTally[]; maker?: string };
