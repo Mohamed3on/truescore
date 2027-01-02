@@ -1,4 +1,4 @@
-import { countsInTally, plainComment, QUOTE_CHARS, rankTally, speakersOf, STANCE_MARKS, streamNdjson, tallyLeads, tallySides, type OptionTally, type TallyCount, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
+import { countsInTally, plainComment, QUOTE_CHARS, rankTally, speakersOf, STANCE_MARKS, streamNdjson, syncNodes, tallyLeads, tallySides, type OptionTally, type TallyCount, type TallyEvent, type TallyLevel, type TallyView, type Thread, type ThreadAskEvent, type ThreadTurn, type TitleTally } from '@truescore/gmaps-shared';
 import { z } from 'zod';
 import { counted, numberLabel, resultButton, resultNode as node } from './shared-dom';
 import { renderMarkdown } from './markdown';
@@ -189,16 +189,6 @@ function mountAsk(root: HTMLElement, thread: Thread, url: string, byId: Readonly
       send.disabled = false;
     }
   });
-}
-
-// Puts `items` in the list in order, leaving those already in place alone: a row
-// taken out and put back mid-tap loses the tap.
-function syncList(list: HTMLElement, items: HTMLElement[]) {
-  items.forEach((item, index) => {
-    if (list.children[index] !== item) list.insertBefore(item, list.children[index] ?? null);
-  });
-
-  while (list.children.length > items.length) list.lastElementChild?.remove();
 }
 
 const RECEIPTS_SHOWN = 3;
@@ -428,8 +418,8 @@ export function mountTally(root: HTMLElement, thread: Thread, url: string, signa
       return item;
     });
 
-    syncList(list, [...rows.ranked.toSorted((a, b) => place(a) - place(b)).map((row) => buildRow(row)), ...waiting]);
-    syncList(onceList, rows.once.map((row) => buildRow(row)));
+    syncNodes(list, [...rows.ranked.toSorted((a, b) => place(a) - place(b)).map((row) => buildRow(row)), ...waiting]);
+    syncNodes(onceList, rows.once.map((row) => buildRow(row)));
     once.hidden = !rows.once.length;
     countOnce.textContent = `Named by one person · ${numberLabel(rows.once.length)}`;
 

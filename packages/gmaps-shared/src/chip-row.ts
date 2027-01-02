@@ -62,6 +62,14 @@ export const chipRowOrder = <T extends RowChip>(chips: T[], prev: string[], sett
   return [...prev.flatMap((k) => byKey.get(k) ?? []), ...rank(chips.filter((c) => !prev.includes(c.key)))];
 };
 
+// Puts `nodes` in `list` in order, leaving those already in place alone: a node
+// taken out and put back mid-press loses the click.
+export const syncNodes = (list: HTMLElement, nodes: Node[]) => {
+  nodes.forEach((n, i) => { if (list.childNodes[i] !== n) list.insertBefore(n, list.childNodes[i] ?? null); });
+
+  while (list.childNodes.length > nodes.length) list.lastChild!.remove();
+};
+
 // Swap a row's chips. One that moved glides from where it was, and one new to a
 // row already on screen rises in, staggered, so chips landing late slot in rather
 // than pop. One re-rendered mid-entrance carries on from where it was. Nothing
@@ -78,7 +86,7 @@ export const replaceChips = (list: HTMLElement, chips: { key: string; el: HTMLEl
   const before = new Map([...list.querySelectorAll<HTMLElement>('[data-key]')].map((c) => [c.dataset.key!, placeOf(c)]));
 
   for (const c of chips) c.el.dataset.key = c.key;
-  list.replaceChildren(...chips.map((c) => c.el), ...tail);
+  syncNodes(list, [...chips.map((c) => c.el), ...tail]);
 
   if (!before.size) return;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
