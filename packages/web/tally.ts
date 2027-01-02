@@ -238,6 +238,11 @@ export const telling = (mine: string[], others: string[]): string[] => {
   });
 };
 
+// A title's names with its maker's beside them, which find it where its own alone
+// could be another thing's: "Money by Pink Floyd", beside "Money for Nothing".
+const besideMaker = (o: ThreadOption, mine: string[]) => [o.name, ...o.aliases].flatMap((m) =>
+  mine.flatMap((t) => [`${t} by ${m}`, `${t} ${m}`, `${m} ${t}`, `${m}'s ${t}`]));
+
 // Something comments are read for: an Option, or a title under it. `name` keys
 // Jev's memo, so it holds the maker for a title: two makers' courses can share
 // a name. `names` pick its comments, less those that only name its `rivals`.
@@ -280,7 +285,7 @@ const subjectsOf = (o: ThreadOption, all: ThreadOption[]): [Subject, ...Subject[
       const siblings = o.titles.filter((x) => x !== t);
 
       return {
-        key: listed.titles[i]!.key, name: titleOf(o, t), about: `${titleOf(o, t)}${also(t.aliases)}`, names: telling(mine, rest.flatMap(namesOf)),
+        key: listed.titles[i]!.key, name: titleOf(o, t), about: `${titleOf(o, t)}${also(t.aliases)}`, names: [...telling(mine, rest.flatMap(namesOf)), ...besideMaker(o, mine)],
         others: [...siblings.map((x) => titleOf(o, x)), `${o.name} in general`, ...others].join(', '),
         rivals: telling(siblings.flatMap((x) => [x.name, ...x.aliases]), mine),
       };
@@ -312,17 +317,10 @@ export async function tallyOption(thread: Thread, question: string, o: ThreadOpt
 }
 
 // Where the question asks for particular things (songs, headphones) rather than
-// who makes them, each title is a row of its own, and its maker one only for what
-// is said of it with no title in mind ("anything by Hans Zimmer").
-const thingsOf = (thread: Thread, { titles, ...maker }: OptionTally): OptionTally[] => {
-  const titled = new Set(titles.flatMap((t) => Object.keys(t.reads)));
-  const reads = Object.fromEntries(Object.entries(maker.reads).filter(([id]) => !titled.has(id)));
-
-  return [
-    ...titles.map((t) => ({ ...t, name: thingName(maker.name, t.name), titles: [] })),
-    ...(titles.length && !Object.keys(reads).length ? [] : [{ ...maker, reads, count: countOf(thread, reads), titles: [] }]),
-  ];
-};
+// who makes them, each title is a row of its own in its maker's place: "anything by
+// Hans Zimmer" names none of them.
+const thingsOf = (maker: OptionTally): OptionTally[] =>
+  maker.titles.length ? maker.titles.map((t) => ({ ...t, name: thingName(maker.name, t.name), titles: [] })) : [maker];
 
 const thingName = (maker: string, title: string) => (words(title).includes(words(maker)) ? title : `${title} – ${maker}`);
 
@@ -383,12 +381,14 @@ export const mergeOptions = (listed: ThreadOption[]): ThreadOption[] => {
   const options = join(listed.filter((o) => keyOf(o.name)), singular, (kept, more) => { kept.titles = [...kept.titles, ...more.titles]; })
     .map((o) => ({ ...o, titles: join(o.titles, (name) => singular(bare(o, name))) }));
 
-  const makers = Map.groupBy(options.flatMap((o) => o.titles.map((t) => [keyOf(t.name), o] as const)), ([key]) => key);
-
   return options.filter((o) => {
-    const [maker, ...more] = makers.get(keyOf(o.name)) ?? [];
+    const names = [o.name, ...o.aliases], keys = new Set(names.map(keyOf));
+    const [title, ...more] = o.titles.length ? [] : options.flatMap((x) => x.titles.filter((t) => [t.name, ...t.aliases].some((n) => keys.has(keyOf(n)))));
 
-    return !maker || more.length > 0 || o.titles.length > 0 || maker[1] === o;
+    if (!title || more.length) return true;
+    title.aliases = [...new Set([...title.aliases, ...names])].filter((n) => n !== title.name);
+
+    return false;
   });
 };
 
@@ -508,10 +508,7 @@ async function reasonsOf(thread: Thread, question: string, options: ThreadOption
   const groups = options.flatMap((o, i) => {
     const [own, ...titles] = subjectsOf(o, options).map((s, j) => ({ key: s.key, option: s.name, named: naming(thread, s.names, s.rivals, undefined, asked.has(s.key), j ? undefined : picks[i]) }));
 
-    if (!things) return [own!];
-    const titled = new Set(titles.flatMap((t) => t.named));
-
-    return [...titles, { ...own!, named: own!.named.filter((c) => !titled.has(c)) }];
+    return things && titles.length ? titles : [own!];
   })
     .flatMap((g) => {
       const people = new Set(g.named.map(personOf)).size;
@@ -755,7 +752,7 @@ export async function tallyThread(thread: Thread, write: (e: TallyEvent) => void
     Promise.all(options.map(async (o, i) => {
       const t = await tallyOption(thread, question, o, options, answers, asked, picks[i]);
 
-      for (const row of t ? (things ? thingsOf(thread, t) : [t]) : []) {
+      for (const row of t ? (things ? thingsOf(t) : [t]) : []) {
         list({ key: row.key, name: row.name, titles: row.titles.map(({ key, name }) => ({ key, name })) });
         counted.add(row.key);
         write({ type: 'option', option: row });

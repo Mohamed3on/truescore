@@ -439,16 +439,16 @@ describe('tallyThread', () => {
     expect(events.flatMap((e) => (e.type === 'option' ? [e.option.name] : []))).toEqual(['Sony', 'Bose', 'Sennheiser']);
   });
 
-  test('where particular things are asked for, each title is a row, and its maker one only for what names no title', async () => {
+  test("where particular things are asked for, titles are the rows in their makers' place, each found beside its maker though another's name holds its own", async () => {
     setModel(fakeModel((fields) => JSON.stringify(fields.includes('options')
-      ? { options: [{ name: 'Beck', aliases: [], titles: [{ name: 'Morning', aliases: [] }] }, { name: 'Bones', aliases: [], titles: [{ name: 'Dirt', aliases: [] }] }] }
+      ? { options: [{ name: 'Beck', aliases: [], titles: [{ name: 'Morning', aliases: [] }] }, { name: 'Bones', aliases: [], titles: [{ name: 'Morning Dirt', aliases: [] }] }] }
       : {})));
 
-    const thread = threadWith([comment('a', 'Morning by Beck is great'), comment('b', 'anything by Beck is great'), comment('c', 'Bones - Dirt, great')]);
+    const thread = threadWith([comment('a', 'Morning by Beck is great'), comment('b', 'great', { parentId: 'a' }), comment('c', 'anything by Beck is great'), comment('d', 'Bones - Morning Dirt, great')]);
     const events: TallyEvent[] = [];
     await tallyThread(thread, (e) => events.push(e), {}, undefined, 'thing');
     const rows = events.flatMap((e) => (e.type === 'option' ? [[e.option.name, Object.keys(e.option.reads)]] : []));
-    expect(Object.fromEntries(rows)).toEqual({ 'Morning – Beck': ['a'], Beck: ['b'], 'Dirt – Bones': ['c'] });
+    expect(Object.fromEntries(rows)).toEqual({ 'Morning – Beck': ['a', 'b'], 'Morning Dirt – Bones': ['d'] });
   });
 });
 
