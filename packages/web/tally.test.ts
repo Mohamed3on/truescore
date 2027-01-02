@@ -376,19 +376,33 @@ describe('tallyThread', () => {
     expect(await listed('Which is the worst?')).toEqual(['Bose']);
   });
 
-  test("a thread opened again calls no model, though Reddit blurs its points and their order", async () => {
-    let calls = 0;
-    setModel(fakeModel((fields) => {
-      calls++;
+  // Lists Sony, and notes the kind of each call made.
+  const noting = (calls: string[]) => fakeModel((fields) => {
+    calls.push(fields.includes('options') ? 'list' : fields.includes('question') ? 'question' : 'why');
 
-      return JSON.stringify(fields.includes('options') ? { options: [{ name: 'Sony', aliases: [], titles: [] }] } : Object.fromEntries(fields.map((key) => [key, `${key} ${calls}`])));
-    }));
+    return JSON.stringify(fields.includes('options') ? { options: [{ name: 'Sony', aliases: [], titles: [] }] } : Object.fromEntries(fields.map((key) => [key, `${key} ${calls.length}`])));
+  });
 
-    const thread = threadWith([comment('a', 'Sony is great', { score: 9 }), comment('b', 'Sony is the best', { score: 8 }), comment('c', 'Sony, sure', { score: 0 })]);
+  test('a thread opened again calls no model, though Reddit blurs its points, their order and which comments count', async () => {
+    const calls: string[] = [];
+    setModel(noting(calls));
+    const [a, b, c] = [comment('a', 'Sony is great', { score: 9 }), comment('b', 'Sony is the best', { score: 8 }), comment('c', 'Sony, great', { score: 0 })];
+    const thread = threadWith([a, b, c]);
     await tallyThread(thread, () => {});
-    const first = calls;
-    await tallyThread({ ...thread, comments: [{ ...thread.comments[1]!, score: 10 }, thread.comments[0]!, thread.comments[2]!] }, () => {});
-    expect(calls).toBe(first);
+    expect(calls).toEqual(['question', 'list', 'why']);
+    await tallyThread({ ...thread, comments: [{ ...b, score: 10 }, a, { ...c, score: 1 }] }, () => {});
+    expect(calls).toHaveLength(3);
+  });
+
+  test('a thread that has grown keeps its question, so only its new comments are read', async () => {
+    const calls: string[] = [];
+    setModel(noting(calls));
+    const thread = threadWith(Array.from({ length: 45 }, (_, i) => comment(`k${i + 10}`, `Sony is great ${i}`)));
+    await tallyThread(thread, () => {});
+    const asked = requests.length;
+    await tallyThread({ ...thread, comments: [comment('k99', 'Sony is the best', { score: 50 }), ...thread.comments] }, () => {});
+    expect(calls.filter((c) => c === 'question')).toHaveLength(1);
+    expect(requests.slice(asked).flatMap((r) => Object.values(r.questions).map((q) => q.instructions.comment)).filter(Boolean)).toEqual(['Sony is the best']);
   });
 
   test('a list the model ended early, naming little of what the comments do, is asked for once more', async () => {

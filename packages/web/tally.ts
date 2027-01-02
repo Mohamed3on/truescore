@@ -499,14 +499,12 @@ db.run('CREATE TABLE IF NOT EXISTS tally_reasons (k TEXT PRIMARY KEY, v TEXT NOT
 const getReasons = db.prepare<{ v: string }, [string]>('SELECT v FROM tally_reasons WHERE k = ?');
 const putReasons = db.prepare<void, [string, string, number]>('INSERT OR REPLACE INTO tally_reasons (k, v, ts) VALUES (?, ?, ?)');
 const QUOTE_CHARS = 800;
+const REASONING = reasonsRequest('', [], []).prompt;
 
 // Written for this many Options a call, the calls side by side.
 const REASONS_EACH = 5;
 
-async function reasonsOf(sent: Thread, question: string, options: ThreadOption[], { provider, reasoningEffort }: LlmOverrides, write: (e: TallyEvent) => void, asked: ReadonlySet<string>, picks: ReadonlySet<string>[], things: boolean): Promise<void> {
-  // In one order, whatever Reddit sorts them by today: the prompts are the key.
-  const thread = { ...sent, comments: sent.comments.toSorted((a, b) => (a.id < b.id ? -1 : 1)) };
-
+async function reasonsOf(thread: Thread, question: string, options: ThreadOption[], { provider, reasoningEffort }: LlmOverrides, write: (e: TallyEvent) => void, asked: ReadonlySet<string>, picks: ReadonlySet<string>[], things: boolean): Promise<void> {
   const groups = options.flatMap((o, i) => {
     const [own, ...titles] = subjectsOf(o, options).map((s, j) => ({ key: s.key, option: s.name, named: naming(thread, s.names, s.rivals, undefined, asked.has(s.key), j ? undefined : picks[i]) }));
 
@@ -523,6 +521,14 @@ async function reasonsOf(sent: Thread, question: string, options: ThreadOption[]
     .sort((a, b) => b.people - a.people);
 
   if (!groups.length) return;
+  // On every comment, counted or not, as in listOptionsOf.
+  const k = `${thread.id}:${provider ?? ''}:${Bun.hash(JSON.stringify([REASONING, question, things, options, thread.comments.map((c) => c.body).sort()])).toString(36)}`;
+  const hit = getReasons.get(k);
+  // SAFETY: a row holds only what explainOptions returned: a line per key.
+  const kept = hit && JSON.parse(hit.v) as Record<string, string>;
+
+  // Written again when a comment that counts by now gives one more Option its second person.
+  if (kept && groups.every((g) => g.key in kept)) return Object.entries(kept).forEach(([key, text]) => write({ type: 'why', key, text }));
 
   const calls = partsOf(groups, REASONS_EACH, groups.length).map((part) => {
     const index = new Map<ThreadComment, number>();
@@ -530,14 +536,6 @@ async function reasonsOf(sent: Thread, question: string, options: ThreadOption[]
 
     return { asks, comments: [...index.keys()].map((c) => c.body.replace(/\s+/g, ' ').slice(0, QUOTE_CHARS)) };
   });
-
-  const k = `${thread.id}:${provider ?? ''}:${Bun.hash(calls.map((c) => reasonsRequest(question, c.comments, c.asks).prompt).join('\0')).toString(36)}`;
-  const hit = getReasons.get(k);
-
-  if (hit) {
-    // SAFETY: a row holds only what explainOptions returned: a line per key.
-    return void Object.entries(JSON.parse(hit.v) as Record<string, string>).forEach(([key, text]) => write({ type: 'why', key, text }));
-  }
 
   try {
     const reasons = await Promise.all(calls.map(({ comments, asks }) =>
@@ -613,10 +611,10 @@ export async function answerOf(thread: Thread, chat: ThreadTurn[], onText: (text
 }
 
 // The question the Tally counts answers to when the user asks none: the one
-// the sample answers, kept for the same post and comments; the post's own when
-// the call fails. Keyed on every comment, not the sample: Reddit blurs its
-// points, so the most upvoted ones and their order change from one load to the
-// next, and a question worded afresh has the whole Tally done again.
+// the sample answers, kept for the same post and first comments; the post's own
+// when the call fails. Worded afresh, it has every comment read again, so what
+// keeps it is what stays as the thread grows: not the sample, whose points (and
+// so order) Reddit blurs on every load, nor every comment.
 db.run('CREATE TABLE IF NOT EXISTS tally_question (k TEXT PRIMARY KEY, v TEXT NOT NULL, ts INTEGER NOT NULL)');
 
 const getQuestion = db.prepare<{ v: string }, [string]>('SELECT v FROM tally_question WHERE k = ?');
@@ -626,7 +624,8 @@ const PICKING = Bun.hash(questionRequest('', []).prompt).toString(36);
 async function defaultQuestionOf(thread: Thread, { provider }: LlmOverrides): Promise<string> {
   // By the texts, not ids alone: an edited post, or a client sending another
   // thread's ids, picks afresh.
-  const k = `${thread.id}:${provider ?? ''}:${PICKING}:${Bun.hash([questionOf(thread), ...thread.comments.map((c) => c.body).sort()].join('\0')).toString(36)}`;
+  const first = thread.comments.toSorted((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1)).slice(0, SAMPLE_COMMENTS);
+  const k = `${thread.id}:${provider ?? ''}:${PICKING}:${Bun.hash([questionOf(thread), ...first.map((c) => c.body)].join('\0')).toString(36)}`;
   const hit = getQuestion.get(k);
 
   if (hit) return hit.v;
